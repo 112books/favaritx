@@ -3,6 +3,8 @@ import FavaritxCore
 
 @MainActor
 final class Model: ObservableObject {
+    static let shared = Model()
+
     @Published var enabled = false
     @Published var reachable = false
     @Published var blocked = 0
@@ -32,6 +34,7 @@ final class Model: ObservableObject {
     }
 
     func start() {
+        guard task == nil else { return }   // idempotent: no arrenquis dos cops
         let settings = Settings.load(FavaritxPaths.current)
         apiPort = settings.apiPort
         let token = FavaritxPaths.current.tokenValue()

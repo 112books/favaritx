@@ -114,6 +114,22 @@ pfctl -f "$PF_CONF" >/dev/null 2>&1 || true
 pfctl -e >/dev/null 2>&1 || true
 
 echo "==> 6/6 Aplicació"
+# Tanquem la instància en marxa: si no, seguiria corrent amb el binari vell.
+# Substituir el paquet a /Applications no reinicia el procés.
+APP_USER="${SUDO_USER:-$(id -un)}"
+if pgrep -f "MacOS/Favaritx" >/dev/null 2>&1; then
+    echo "    tancant l'app en marxa"
+    sudo -u "$APP_USER" osascript -e 'tell application "Favàritx" to quit' >/dev/null 2>&1 || true
+    for _ in 1 2 3 4 5; do
+        pgrep -f "MacOS/Favaritx" >/dev/null 2>&1 || break
+        sleep 1
+    done
+    if pgrep -f "MacOS/Favaritx" >/dev/null 2>&1; then
+        echo "    no s'ha tancat sola; la forço"
+        pkill -u "$APP_USER" -f "MacOS/Favaritx" 2>/dev/null || true
+        sleep 1
+    fi
+fi
 rm -rf "$APP_DST"
 cp -R "dist/Favàritx.app" "$APP_DST"
 xattr -dr com.apple.quarantine "$APP_DST" 2>/dev/null || true

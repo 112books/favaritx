@@ -2,9 +2,19 @@ import SwiftUI
 import AppKit
 import FavaritxCore
 
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Comencem a consultar el motor de seguida: si esperéssim que
+        // s'obrís la finestra, la icona de la barra de menú mostraria
+        // "no respon" fins que l'usuari hi entrés.
+        Task { @MainActor in Model.shared.start() }
+    }
+}
+
 @main
 struct FavaritxApp: App {
-    @StateObject private var model = Model()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var model = Model.shared
 
     var body: some Scene {
         MenuBarExtra {
@@ -17,7 +27,6 @@ struct FavaritxApp: App {
         Window("Favàritx — privacitat de la connexió", id: "dashboard") {
             Dashboard(model: model)
                 .frame(minWidth: 700, minHeight: 480)
-                .onAppear { model.start() }
         }
         .defaultSize(width: 760, height: 540)
     }

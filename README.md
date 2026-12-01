@@ -7,9 +7,10 @@ Fet per no haver de triar entre *de pagament* i *interfície impossible*.
 ## Què fa
 
 - **DNS xifrat (DNS-over-HTTPS).** Totes les consultes del Mac passen per un proxy local que les xifra cap a Quad9 / Cloudflare / Mullvad / AdGuard. El wifi d'un bar o d'un hotel ja no veu quins dominis visites.
-- **Bloqueig de DNS-over-TLS (port 853)**, perquè cap app no es pugui saltar el filtre.
+- **Bloqueig de DNS-over-TLS (port 853)**, IPv4 i IPv6, perquè cap app no es pugui saltar el filtre.
 - **Llista negra de dominis** (270.000 per defecte: StevenBlack + 1Hosts Lite), amb coincidència per sufix: si `doubleclick.net` hi és, `ads.doubleclick.net` també cau.
 - **Memòria cau** amb TTL respectat i **excepcions** d'un clic des del panell.
+- **Llistes al dia**: es tornen a baixar soles quan tenen més d'una setmana.
 - **Interruptor** per pausar-ho tot sense tocar res.
 
 ## Requisits
@@ -53,7 +54,9 @@ Desinstal·lar: `sudo ./uninstall.sh` (restaura el DNS del sistema; `--purge` es
 
 ### Tres decisions de disseny
 
-**1. El DNS del sistema s'apunta a `127.0.0.1`.** Les regles `rdr` de `pf` a macOS **no intercepten el trànsit generat pel mateix equip**, només el que travessa una interfície. Per això el dimoni fa servir `networksetup` per posar `127.0.0.1` al davant dels servidors de cada servei de xarxa i deixa els originals darrere: si el dimoni cau, el sistema encara té un resolutor de reserva. Es desa una còpia a `dns-backup.json` i `--restore-dns` ho desfà.
+**1. El DNS del sistema s'apunta a `127.0.0.1`.** Les regles `rdr` de `pf` a macOS **no intercepten el trànsit generat pel mateix equip**, només el que travessa una interfície. Per això el dimoni fa servir `networksetup` per posar `127.0.0.1` al davant dels servidors de cada servei de xarxa i deixa els originals darrere (si n'hi havia de manuals). La primera vegada es desa una còpia a `dns-backup.json`; en aturar el dimoni o amb `--restore-dns` es restaura, i qualsevol `127.0.0.1` que hi quedi es treu perquè el Mac mai no apunti a un proxy aturat.
+
+El proxy només escolta a `127.0.0.1`, i les regles `rdr` venen desactivades (`redirectDNS: false`): no aportaven res per al trànsit propi i convertien el Mac en resolutor per a la xarxa local.
 
 **2. Dos anchors, no un.** `pf` exigeix les regles de traducció (`rdr`) **abans** de les de filtratge, i un anchor no pot tenir les dues coses. A més, s'han d'inserir just després dels d'Apple:
 
@@ -84,7 +87,7 @@ Si les poses al final del fitxer, `pfctl -n -f` falla amb *"Rules must be in ord
 
 | Símptoma | Causa | Solució |
 |---|---|---|
-| L'app diu "el motor no respon" en arrencar | carregar 270k dominis triga ~6 s | espera 10 s i refresca |
+| L'app diu "el motor no respon" en arrencar | el dimoni encara arrenca | espera uns segons i refresca |
 | Sense internet | el dimoni no corre i el DNS apunta al proxy | `sudo launchctl kickstart -k system/com.favaritx.dnsd` |
 | `launchctl bootstrap`: *Input/output error* | `ProgramArguments` apunta a un camí inexistent | revisa el plist amb `plutil -p` |
 | `Rules must be in order` a `pfctl -n` | anchors al final de `pf.conf` | torna a executar `install.sh` |
@@ -97,17 +100,25 @@ sudo pfctl -a com.favaritx/rdr -F rules
 sudo pfctl -a com.favaritx/filter -F rules
 ```
 
+## Configuració
+
+`/usr/local/etc/favaritx/settings.json` (es crea el primer cop que canvies alguna cosa des de l'app). Per seguretat, l'API —que pot fer servir qualsevol usuari del grup `staff`— **no** pot canviar `customDoH`, `stealDNS` ni `redirectDNS`: s'editen com a root i es reinicia el servei (`sudo launchctl kickstart -k system/com.favaritx.dnsd`). Un `customDoH` ha de ser `https://`.
+
+Registre: `/usr/local/etc/favaritx/favaritx.log`, rotat a `favaritx.log.1` quan passa de 5 MB. A `/var/log/com.favaritx.dnsd.log` només hi van les fallades.
+
 ## Limitacions honestes
 
 - No és una VPN: la teva IP segueix sent la de casa.
 - El servidor DoH veu quins dominis preguntes (no la resta del tràfic).
 - **Firefox i Chrome amb DoH propi activat se salten el filtre** (desactiva *secure DNS* al navegador).
 - No bloqueja per aplicació, ni connexions directes per IP.
+- Els servidors DNS originals queden de reserva darrere de `127.0.0.1`: si el proxy no respon, macOS els pot consultar en clar.
 
 ## Desenvolupament
 
 ```bash
 swift build --disable-sandbox       # compilar
+swift test --disable-sandbox        # proves (swift-testing)
 ./dist/favaritx-dnsd --dev          # motor sense root, port 5399 (5353 és mDNS)
 ./dist/favaritx-dnsd --dump-rdr     # regles de traducció
 ./dist/favaritx-dnsd --dump-rules   # regles de filtratge
@@ -121,6 +132,7 @@ API local (només `127.0.0.1:8471`, token a `api-token`):
 GET  /api/status        GET /api/log          GET /api/settings
 POST /api/enabled       POST /api/allow       POST /api/lists/update
 POST /api/lists/reload  POST /api/cache/flush POST /api/pf/apply
+POST /api/settings      (només upstream predefinit, blockDoT, enabledLists)
 ```
 
 ## Pendent
@@ -128,4 +140,3 @@ POST /api/lists/reload  POST /api/cache/flush POST /api/pf/apply
 - Bloqueig per aplicació (`connexió → PID → app` amb `libproc`).
 - Kill switch de VPN.
 - Perfils per xarxa.
-- Càrrega de llistes més ràpida (ara 6 s per 270k dominis).

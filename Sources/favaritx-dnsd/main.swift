@@ -40,16 +40,7 @@ while let a = it.next() {
 if let h = homeArg { setenv("FAVARITX_HOME", h, 1) }
 
 if restoreDNS {
-    let p = FavaritxPaths.current
-    var n = DNSConfig.restore(p)
-    if n == 0 {
-        // sense còpia: com a mínim treiem 127.0.0.1 perquè el sistema no quedi sense DNS
-        for s in DNSConfig.activeServices() {
-            let cur = DNSConfig.servers(for: s)
-            guard cur.contains(DNSConfig.localServer) else { continue }
-            if DNSConfig.setServers(cur.filter { $0 != DNSConfig.localServer }, for: s) { n += 1 }
-        }
-    }
+    let n = DNSConfig.restore(FavaritxPaths.current)
     print("DNS restaurat a \(n) serveis")
     exit(0)
 }

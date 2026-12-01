@@ -13,7 +13,11 @@ final class Controller: @unchecked Sendable {
 
     private let lock = NSLock()
     private var settings: Settings
-    private var lastError: String?
+    private var _lastError: String?
+    private var lastError: String? {
+        get { lock.lock(); defer { lock.unlock() }; return _lastError }
+        set { lock.lock(); _lastError = newValue; lock.unlock() }
+    }
 
     init(paths: FavaritxPaths, port: UInt16, apiPort: UInt16, dev: Bool) {
         self.paths = paths
@@ -38,6 +42,7 @@ final class Controller: @unchecked Sendable {
         if blocklist.rulesCount == 0 {
             Task { await self.downloadLists() }
         }
+        startListUpdater()
         if PF.isRoot {
             if settings.stealDNS {
                 DNSConfig.saveBackup(paths)
@@ -74,6 +79,34 @@ final class Controller: @unchecked Sendable {
 
     // MARK: lists
 
+    private var listTimer: DispatchSourceTimer?
+    static let listMaxAge: TimeInterval = 7 * 24 * 3600
+
+    /// Llistes absents o de fa més d'una setmana.
+    func listsStale() -> Bool {
+        lock.lock(); let s = settings; lock.unlock()
+        let fm = FileManager.default
+        for name in s.enabledLists where Settings.builtinLists[name] != nil {
+            let f = paths.listsDir.appendingPathComponent("\(name).txt").path
+            guard let m = (try? fm.attributesOfItem(atPath: f))?[.modificationDate] as? Date,
+                  Date().timeIntervalSince(m) < Controller.listMaxAge else { return true }
+        }
+        return false
+    }
+
+    /// Comprova cada 6 h si cal tornar a baixar les llistes.
+    private func startListUpdater() {
+        let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "favaritx.lists"))
+        t.schedule(deadline: .now() + 300, repeating: 6 * 3600)
+        t.setEventHandler { [weak self] in
+            guard let self, self.listsStale() else { return }
+            Log.shared.info("llistes antigues: actualitzant")
+            Task { await self.downloadLists() }
+        }
+        t.resume()
+        listTimer = t
+    }
+
     func reloadLists() {
         lock.lock(); let s = settings; lock.unlock()
         blocklist.load(paths: paths, settings: s)
@@ -81,8 +114,10 @@ final class Controller: @unchecked Sendable {
         Log.shared.info("llistes recarregades: \(blocklist.rulesCount) dominis")
     }
 
+    private func snapshot() -> Settings { lock.withLock { settings } }
+
     func downloadLists() async {
-        lock.lock(); let s = settings; lock.unlock()
+        let s = snapshot()
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 60
         let session = URLSession(configuration: cfg)
@@ -122,7 +157,16 @@ final class Controller: @unchecked Sendable {
     }
 
     func shutdown() {
-        if PF.isRoot { _ = PF.flush() }
+        if PF.isRoot {
+            _ = PF.flush()
+            // si no, el sistema queda apuntant a un proxy aturat (launchd no
+            // reinicia una sortida neta); en tornar a arrencar es reaplica
+            lock.lock(); let s = settings; lock.unlock()
+            if s.stealDNS {
+                let n = DNSConfig.restore(paths)
+                Log.shared.info("DNS restaurat a \(n) serveis")
+            }
+        }
         Log.shared.info("aturament net")
     }
 
@@ -176,8 +220,8 @@ final class Controller: @unchecked Sendable {
 
         case ("POST", "/api/allow"):
             let obj = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
-            guard let d = obj?["domain"] as? String, !d.isEmpty else {
-                return (400, ["error": "falta 'domain'"])
+            guard let raw = obj?["domain"] as? String, let d = Blocklist.normalize(raw) else {
+                return (400, ["error": "domini invalid"])
             }
             lock.lock()
             if !settings.allowlist.contains(d) { settings.allowlist.append(d) }
@@ -221,23 +265,30 @@ final class Controller: @unchecked Sendable {
             guard let obj = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any] else {
                 return (400, ["error": "json invalid"])
             }
+            // L'API és accessible a qualsevol usuari amb el token (grup staff).
+            // customDoH, stealDNS i redirectDNS només es poden canviar editant
+            // settings.json com a root: un servidor DoH arbitrari segrestaria tot el DNS.
+            let sensitive = ["customDoH", "stealDNS", "redirectDNS"].filter { obj[$0] != nil }
+            if !sensitive.isEmpty {
+                return (403, ["error": "\(sensitive.joined(separator: ", ")) nomes es poden canviar a settings.json (root)"])
+            }
+            if let u = obj["upstream"] as? String, u != "custom", Settings.presets[u] == nil {
+                return (400, ["error": "upstream desconegut: \(u)"])
+            }
+            if let l = obj["enabledLists"] as? [String], !l.allSatisfy({ Settings.builtinLists[$0] != nil }) {
+                return (400, ["error": "llista desconeguda"])
+            }
             lock.lock()
             if let u = obj["upstream"] as? String { settings.upstream = u }
-            if let c = obj["customDoH"] as? String { settings.customDoH = c }
             if let b = obj["blockDoT"] as? Bool { settings.blockDoT = b }
-            if let r = obj["redirectDNS"] as? Bool { settings.redirectDNS = r }
-            if let d = obj["stealDNS"] as? Bool { settings.stealDNS = d }
             if let l = obj["enabledLists"] as? [String] { settings.enabledLists = l }
             let s = settings
             lock.unlock()
             try? s.save(paths)
             (resolver.doh as DoHClient).setEndpoints(s.dohEndpoints)
+            if obj["enabledLists"] != nil { reloadLists() }
             cache.flush()
             applyPF()
-            return (200, ["ok": true])
-
-        case ("POST", "/api/quit"):
-            Task { try? await Task.sleep(nanoseconds: 200_000_000); exit(0) }
             return (200, ["ok": true])
 
         default:

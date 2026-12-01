@@ -20,7 +20,9 @@ public struct Settings: Codable, Sendable {
                 port: UInt16 = 53,
                 apiPort: UInt16 = 8471,
                 blockDoT: Bool = true,
-                redirectDNS: Bool = true,
+                // les regles rdr no capturen el trànsit del propi Mac (vegeu README);
+                // només servien per redirigir consultes d'altres equips al proxy
+                redirectDNS: Bool = false,
                 stealDNS: Bool = true) {
         self.enabled = enabled
         self.upstream = upstream
@@ -46,8 +48,16 @@ public struct Settings: Codable, Sendable {
         "1hosts-lite": "https://raw.githubusercontent.com/badmojr/1Hosts/master/Lite/hosts.txt",
     ]
 
+    /// Un servidor DoH propi ha de ser https amb host; altrament les consultes
+    /// viatjarien en clar o cap a qualsevol lloc.
+    public static func validDoH(_ s: String) -> URL? {
+        guard let u = URL(string: s), u.scheme?.lowercased() == "https",
+              let h = u.host, !h.isEmpty else { return nil }
+        return u
+    }
+
     public var dohEndpoints: [URL] {
-        if upstream == "custom", let c = customDoH, let u = URL(string: c) { return [u] }
+        if upstream == "custom", let c = customDoH, let u = Settings.validDoH(c) { return [u] }
         if let u = URL(string: Settings.presets[upstream] ?? "") { return [u] }
         return [URL(string: Settings.presets["quad9"]!)!]
     }

@@ -33,14 +33,8 @@ public final class Blocklist: @unchecked Sendable {
         for name in settings.enabledLists.sorted() {
             let f = paths.listsDir.appendingPathComponent("\(name).txt")
             guard fm.fileExists(atPath: f.path),
-                  let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
-            var n = 0
-            for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
-                if let d = Blocklist.normalize(String(line)) {
-                    acc.insert(d); n += 1
-                }
-            }
-            counts[name] = n
+                  let data = try? Data(contentsOf: f, options: .mappedIfSafe) else { continue }
+            counts[name] = Blocklist.parse(data, into: &acc)
         }
 
         let allow = Set(settings.allowlist.compactMap { Blocklist.normalize($0) })
@@ -77,6 +71,67 @@ public final class Blocklist: @unchecked Sendable {
             if set.contains(parts.joined(separator: ".")) { return true }
         }
         return false
+    }
+
+    /// Analitza una llista sencera treballant amb bytes (equivalent a aplicar
+    /// `normalize` a cada línia, però sense crear un String per línia).
+    /// Retorna quantes línies vàlides s'hi han trobat.
+    public static func parse(_ data: Data, into set: inout Set<String>) -> Int {
+        var n = 0
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let b = raw.bindMemory(to: UInt8.self)
+            let count = b.count
+            var tok = [UInt8](); tok.reserveCapacity(256)
+            var i = 0
+            while i < count {
+                // límits de la línia
+                var end = i
+                while end < count && b[end] != 10 { end += 1 }
+                let next = end + 1
+                // treu comentari
+                var lineEnd = i
+                while lineEnd < end && b[lineEnd] != 35 { lineEnd += 1 }   // '#'
+                // últim camp separat per espais o tabuladors
+                var e = lineEnd
+                while e > i && isSpace(b[e - 1]) { e -= 1 }
+                var s = e
+                while s > i && !isSpace(b[s - 1]) { s -= 1 }
+                // primer caràcter no blanc, per descartar comentaris '!'
+                var f = i
+                while f < e && isSpace(b[f]) { f += 1 }
+                if s < e && b[f] != 33 {                                   // '!'
+                    tok.removeAll(keepingCapacity: true)
+                    for k in s..<e { tok.append(b[k]) }
+                    if let d = cleanToken(&tok) { set.insert(d); n += 1 }
+                }
+                i = next
+            }
+        }
+        return n
+    }
+
+    @inline(__always) private static func isSpace(_ c: UInt8) -> Bool { c == 32 || c == 9 || c == 13 }
+
+    /// Mateixes regles que `normalize` sobre un sol camp.
+    private static func cleanToken(_ t: inout [UInt8]) -> String? {
+        var lo = 0, hi = t.count
+        if hi - lo >= 2 && t[lo] == 124 && t[lo + 1] == 124 { lo += 2 }      // ||
+        if hi - lo >= 1 && t[lo] == 124 { lo += 1 }                          // |
+        if hi > lo && t[hi - 1] == 94 { hi -= 1 }                            // ^
+        while hi - lo >= 2 && t[lo] == 42 && t[lo + 1] == 46 { lo += 2 }     // *.
+        while hi > lo && t[lo] == 46 { lo += 1 }                             // .
+        while hi > lo && t[hi - 1] == 46 { hi -= 1 }
+        guard hi - lo >= 3 else { return nil }
+        var dot = false
+        for k in lo..<hi {
+            var c = t[k]
+            if c >= 65 && c <= 90 { c += 32; t[k] = c }                     // minúscules
+            if c == 46 { dot = true; continue }
+            let ok = (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45 || c == 95
+            if !ok { return nil }
+        }
+        guard dot else { return nil }
+        return String(decoding: t[lo..<hi], as: UTF8.self)
     }
 
     /// Accepts hosts-file lines (`0.0.0.0 ads.example.com`), plain domains,

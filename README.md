@@ -169,6 +169,26 @@ POST /api/lists/reload  POST /api/cache/flush POST /api/pf/apply
 POST /api/settings      (només upstream predefinit, blockDoT, enabledLists)
 ```
 
+
+## Documentació
+
+| Document | Contingut |
+|---|---|
+| [docs/00-installacio.md](docs/00-installacio.md) | requisits, compilació, instal·lació, verificació i desinstal·lació |
+| [docs/01-arquitectura.md](docs/01-arquitectura.md) | components i les tres decisions de disseny que expliquen la resta |
+| [docs/02-configuracio.md](docs/02-configuracio.md) | settings.json, llistes, perfils i mode estricte |
+| [docs/03-api.md](docs/03-api.md) | referència de l'API local amb exemples |
+| [docs/04-operacio.md](docs/04-operacio.md) | diagnòstic, salut, còpies i rotació de registre |
+| [docs/05-desenvolupament.md](docs/05-desenvolupament.md) | compilar, mode dev, tests i regles d'or |
+| [CHANGELOG.md](CHANGELOG.md) | historial de versions |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | com enviar canvis |
+
+## Llicència
+
+GPL-3.0. Vegeu [LICENSE](LICENSE).
+
+Favàritx és un projecte de [linuxbcn](https://linuxbcn.com).
+
 ## Pendent
 
 - Bloqueig per aplicació (`connexió → PID → app` amb `libproc`).

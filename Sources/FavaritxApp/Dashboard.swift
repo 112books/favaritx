@@ -23,6 +23,10 @@ struct Dashboard: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Favàritx").font(.title2.weight(.semibold))
                 Text(model.statusText).font(.callout).foregroundStyle(.secondary)
+                Text(Self.versionLine)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .help("Versió de l'app i commit del codi amb què es va compilar")
             }
 
             Spacer()
@@ -35,6 +39,13 @@ struct Dashboard: View {
             .disabled(!model.reachable || model.busy)
         }
         .padding(20)
+    }
+
+    static var versionLine: String {
+        let info = Bundle.main.infoDictionary
+        let v = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["FavaritxBuild"] as? String ?? "local"
+        return "versió \(v) · \(build)"
     }
 
     @ViewBuilder private var logoView: some View {

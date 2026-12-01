@@ -25,6 +25,8 @@ echo "    binaris a ${BIN}"
 
 APP="dist/Favàritx.app"
 VERSION="1.0"
+BUILD="$(git rev-parse --short HEAD 2>/dev/null || echo local)"
+if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then BUILD="$BUILD+brut"; fi
 
 echo "==> Icona"
 SVG="${1:-$PWD/assets/favaritx-logo.svg}"
@@ -71,6 +73,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>FavaritxBuild</key><string>$BUILD</string>
 </dict>
 </plist>
 PLIST

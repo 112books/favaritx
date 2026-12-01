@@ -102,6 +102,13 @@ echo "==> 5/6 Activant pf"
 # recordem si pf ja estava actiu, perquè uninstall.sh el deixi com l'ha trobat
 if [[ ! -f "$CONF/pf-was-enabled" ]]; then
     if pfctl -s info 2>/dev/null | grep -q "Status: Enabled"; then echo yes; else echo no; fi > "$CONF/pf-was-enabled"
+    # si veníem d'una instal·lació anterior que no ho anotava, ara mateix
+    # quedaria registrat "yes" i uninstall no el desactivaria mai
+    echo "    estat original de pf anotat: $(cat "$CONF/pf-was-enabled")"
+    if [[ "$(cat "$CONF/pf-was-enabled")" == "yes" ]] && [[ -f "$CONF/dns-backup.json" ]]; then
+        echo "    AVÍS: pf ja constava actiu. Si el vas activar tu abans de Favàritx, fes-ho saber a uninstall;"
+        echo "          si no, atura'l a mà en desinstal·lar:  sudo pfctl -d"
+    fi
 fi
 pfctl -f "$PF_CONF" >/dev/null 2>&1 || true
 pfctl -e >/dev/null 2>&1 || true

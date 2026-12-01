@@ -26,9 +26,16 @@ lines = [l for l in open(p).read().splitlines() if "com.favaritx" not in l]
 open(p, "w").write("\n".join(lines) + "\n")
 PY
 pfctl -f /etc/pf.conf >/dev/null 2>&1 || true
-if [[ "$(cat "$CONF/pf-was-enabled" 2>/dev/null)" == "no" ]]; then
+pfstate="$(cat "$CONF/pf-was-enabled" 2>/dev/null || true)"
+if [[ "$pfstate" == "no" ]]; then
     pfctl -d >/dev/null 2>&1 || true
     echo "    pf desactivat (estava així abans d'instal·lar)"
+elif [[ -z "$pfstate" ]]; then
+    # sense registre no sabem com estava el sistema: no toquem res, però ho diem
+    echo "    AVÍS: no hi havia registre de l'estat original de pf."
+    echo "    macOS el porta desactivat; si abans de Favàritx no l'havies activat tu, atura'l:"
+    echo "        sudo pfctl -d"
+    echo "    (comprova-ho amb: sudo pfctl -s info | grep Status)"
 fi
 rm -f "$CONF/pf-was-enabled"
 

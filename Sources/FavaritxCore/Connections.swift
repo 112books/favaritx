@@ -13,8 +13,16 @@ public struct ConnectionInfo: Sendable {
     public let remote: String
     public let port: Int
 
+    /// Nom de l'aplicació (.app) que hi ha darrere del procés; si no és cap
+    /// app empaquetada, el nom del procés.
+    public var app: String {
+        guard let r = path.range(of: ".app/") else { return process }
+        let head = path[path.startIndex..<r.lowerBound]
+        return (String(head) as NSString).lastPathComponent
+    }
+
     public var json: [String: Any] {
-        ["pid": Int(pid), "process": process, "path": path,
+        ["pid": Int(pid), "process": process, "path": path, "app": app,
          "remote": remote, "port": port]
     }
 }

@@ -42,7 +42,10 @@ struct Dashboard: View {
             logoView
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Favàritx").font(.title2.weight(.semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("Favàritx").font(.title2.weight(.bold))
+                    Text("Tallafoc").font(.title3.weight(.regular)).foregroundStyle(.secondary)
+                }
                 Text(model.statusText).font(.callout).foregroundStyle(.secondary)
                 Text(Self.versionLine)
                     .font(.caption2)

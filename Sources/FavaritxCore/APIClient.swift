@@ -108,6 +108,7 @@ public final class APIClient: @unchecked Sendable {
         public let id: String
         public let pid: Int
         public let process: String
+        public let app: String
         public let remote: String
         public let port: Int
     }
@@ -118,6 +119,8 @@ public final class APIClient: @unchecked Sendable {
         public let mode: String
         public let detail: String
         public let bypassing: Bool
+        public let running: Bool
+        public let readable: Bool
     }
 
     public func connections() async -> [Conn] {
@@ -128,6 +131,7 @@ public final class APIClient: @unchecked Sendable {
                   let remote = d["remote"] as? String else { return nil }
             let port = d["port"] as? Int ?? 0
             return Conn(id: "\(pid)|\(remote)|\(port)", pid: pid, process: proc,
+                        app: d["app"] as? String ?? proc,
                         remote: remote, port: port)
         }
     }
@@ -140,7 +144,9 @@ public final class APIClient: @unchecked Sendable {
             return BrowserStatus(browser: b,
                                  mode: d["mode"] as? String ?? "?",
                                  detail: d["detail"] as? String ?? "",
-                                 bypassing: d["bypassing"] as? Bool ?? false)
+                                 bypassing: d["bypassing"] as? Bool ?? false,
+                                 running: d["running"] as? Bool ?? false,
+                                 readable: d["readable"] as? Bool ?? true)
         }
     }
 

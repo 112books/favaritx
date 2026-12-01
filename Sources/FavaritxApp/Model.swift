@@ -25,6 +25,8 @@ final class Model: ObservableObject {
     @Published var activeProfile: String?
     @Published var killSwitch = false
     @Published var tab = 0
+    @Published var lastAction: String?
+    @Published var blockedIPs: Set<String> = []
     private var tick = 0
 
     private var client: APIClient?
@@ -114,7 +116,9 @@ final class Model: ObservableObject {
     }
 
     func blockEndpoint(_ ip: String) async {
-        _ = await client?.block(ip)
+        let ok = await client?.block(ip) ?? false
+        if ok { blockedIPs.insert(ip) }
+        lastAction = ok ? "Adreça \(ip) tallada" : "No s'ha pogut tallar \(ip)"
         await refresh()
     }
 
@@ -123,8 +127,9 @@ final class Model: ObservableObject {
         await refresh()
     }
 
-    func terminate(pid: Int) async {
-        _ = await client?.kill(pid: pid)
+    func terminate(pid: Int, name: String) async {
+        let ok = await client?.kill(pid: pid) ?? false
+        lastAction = ok ? "\"\(name)\" tancat" : "No s'ha pogut tancar \"\(name)\""
         try? await Task.sleep(nanoseconds: 700_000_000)
         await refresh()
     }

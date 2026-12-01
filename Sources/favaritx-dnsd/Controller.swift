@@ -358,8 +358,8 @@ final class Controller: @unchecked Sendable {
         case ("GET", "/api/browsers"):
             let found = BrowserAudit.run()
             var note = ""
-            if found.isEmpty {
-                note = "El motor no pot llegir les carpetes dels navegadors. macOS les protegeix: cal donar Acces Total al Disc a favaritx-dnsd (Ajustos del Sistema > Privadesa i seguretat > Acces Total al Disc)."
+            if found.contains(where: { !$0.readable }) {
+                note = "macOS no deixa llegir la configuracio dels navegadors. Per saber si fan servir el seu propi DNS xifrat, dona Acces Total al Disc a /usr/local/libexec/favaritx/favaritx-dnsd."
             }
             return (200, ["browsers": found.map { $0.json }, "note": note])
 

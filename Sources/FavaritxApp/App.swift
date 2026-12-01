@@ -20,15 +20,21 @@ struct FavaritxApp: App {
         MenuBarExtra {
             MenuContent(model: model)
         } label: {
-            Label("Favàritx", systemImage: model.menuIcon)
+            Label("Favàritx Tallafoc", systemImage: model.menuIcon)
         }
         .menuBarExtraStyle(.menu)
 
-        Window("Favàritx — privacitat de la connexió", id: "dashboard") {
+        Window("Favàritx Tallafoc — privadesa de la xarxa", id: "dashboard") {
             Dashboard(model: model)
-                .frame(minWidth: 700, minHeight: 480)
+                .frame(minWidth: 760, minHeight: 520)
         }
-        .defaultSize(width: 760, height: 540)
+        .defaultSize(width: 820, height: 580)
+
+        Window("Sobre Favàritx Tallafoc", id: "about") {
+            AboutView()
+        }
+        .windowResizability(.contentSize)
+        .defaultSize(width: 560, height: 640)
     }
 }
 
@@ -38,9 +44,11 @@ struct MenuContent: View {
 
     var body: some View {
         Group {
+            Text("Favàritx Tallafoc")
+                .font(.headline)
             Text(model.statusText)
             if model.reachable {
-                Text("Bloquejats: \(model.blocked) · Dominis: \(model.rules)")
+                Text("Bloquejos avui: \(model.blocked) · Dominis filtrats: \(model.rules.formatted())")
             } else {
                 Text("El motor no respon")
             }
@@ -58,31 +66,32 @@ struct MenuContent: View {
             }
 
             Divider()
-
-            Toggle("Mode estricte (kill switch)", isOn: Binding(
-                get: { model.killSwitch },
-                set: { v in Task { await model.setKillSwitch(v) } }
-            ))
-            .help("Bloqueja tota la sortida per la xarxa física si la VPN cau")
-
-            if !model.profileNames.isEmpty {
-                Menu("Perfils") {
+            Menu("Ajustos avançats") {
+                Toggle("Mode estricte (kill switch)", isOn: Binding(
+                    get: { model.killSwitch },
+                    set: { v in Task { await model.setKillSwitch(v) } }
+                ))
+                if !model.profileNames.isEmpty {
+                    Divider()
                     ForEach(model.profileNames, id: \.name) { p in
                         Button(p.name + (p.kill ? "  (estricte)" : "")) {
                             Task { await model.applyProfile(p.name) }
                         }
                     }
                 }
+                Divider()
+                Button("Recarrega llistes") { Task { await model.reloadLists() } }
+                    .disabled(!model.reachable || model.busy)
+                Button("Actualitza llistes (xarxa)") { Task { await model.updateLists() } }
+                    .disabled(!model.reachable || model.busy)
             }
 
             Divider()
 
-            Button("Recarrega llistes") { Task { await model.reloadLists() } }
-                .disabled(!model.reachable || model.busy)
-            Button("Actualitza llistes (xarxa)") { Task { await model.updateLists() } }
-                .disabled(!model.reachable || model.busy)
-
-            Divider()
+            Button("Sobre Favàritx Tallafoc…") {
+                openWindow(id: "about")
+                NSApp.activate(ignoringOtherApps: true)
+            }
 
             Button("Surt") { NSApp.terminate(nil) }
         }

@@ -61,7 +61,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key><string>Favaritx</string>
-    <key>CFBundleDisplayName</key><string>Favàritx</string>
+    <key>CFBundleDisplayName</key><string>Favàritx Tallafoc</string>
     <key>CFBundleIdentifier</key><string>com.joan.favaritx</string>
     <key>CFBundleExecutable</key><string>Favaritx</string>
     <key>CFBundleIconFile</key><string>Favaritx</string>

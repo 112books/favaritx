@@ -1,5 +1,30 @@
 import Foundation
 
+public struct Profiles: Codable, Sendable {}
+
+/// Un perfil de xarxa: què fem quan estem connectats a una xarxa concreta.
+public struct Profile: Codable, Sendable, Identifiable {
+    public var name: String
+    public var ssid: String?          // si coincideix amb la wifi, s'activa sol
+    public var upstream: String
+    public var enabledLists: [String]
+    public var killSwitch: Bool
+    public var blockDoT: Bool
+
+    public var id: String { name }
+
+    public init(name: String, ssid: String? = nil, upstream: String = "quad9",
+                enabledLists: [String] = Settings.builtinLists.keys.sorted(),
+                killSwitch: Bool = false, blockDoT: Bool = true) {
+        self.name = name
+        self.ssid = ssid
+        self.upstream = upstream
+        self.enabledLists = enabledLists
+        self.killSwitch = killSwitch
+        self.blockDoT = blockDoT
+    }
+}
+
 public struct Settings: Codable, Sendable {
     public var enabled: Bool
     public var upstream: String
@@ -11,6 +36,11 @@ public struct Settings: Codable, Sendable {
     public var blockDoT: Bool
     public var redirectDNS: Bool
     public var stealDNS: Bool
+    public var killSwitch: Bool
+    public var blockedEndpoints: [String]
+    public var profiles: [Profile]
+    public var activeProfile: String?
+    public var autoProfiles: Bool
 
     public init(enabled: Bool = true,
                 upstream: String = "quad9",
@@ -20,10 +50,13 @@ public struct Settings: Codable, Sendable {
                 port: UInt16 = 53,
                 apiPort: UInt16 = 8471,
                 blockDoT: Bool = true,
-                // les regles rdr no capturen el trànsit del propi Mac (vegeu README);
-                // només servien per redirigir consultes d'altres equips al proxy
                 redirectDNS: Bool = false,
-                stealDNS: Bool = true) {
+                stealDNS: Bool = true,
+                killSwitch: Bool = false,
+                blockedEndpoints: [String] = [],
+                profiles: [Profile] = [],
+                activeProfile: String? = nil,
+                autoProfiles: Bool = false) {
         self.enabled = enabled
         self.upstream = upstream
         self.customDoH = customDoH
@@ -34,6 +67,33 @@ public struct Settings: Codable, Sendable {
         self.blockDoT = blockDoT
         self.redirectDNS = redirectDNS
         self.stealDNS = stealDNS
+        self.killSwitch = killSwitch
+        self.blockedEndpoints = blockedEndpoints
+        self.profiles = profiles
+        self.activeProfile = activeProfile
+        self.autoProfiles = autoProfiles
+    }
+
+    /// Descodificació tolerant: un settings.json antic no ha de fer perdre
+    /// la configuració sencera perquè li falta una clau nova.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Settings()
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+        upstream = try c.decodeIfPresent(String.self, forKey: .upstream) ?? d.upstream
+        customDoH = try c.decodeIfPresent(String.self, forKey: .customDoH)
+        allowlist = try c.decodeIfPresent([String].self, forKey: .allowlist) ?? d.allowlist
+        enabledLists = try c.decodeIfPresent([String].self, forKey: .enabledLists) ?? d.enabledLists
+        port = try c.decodeIfPresent(UInt16.self, forKey: .port) ?? d.port
+        apiPort = try c.decodeIfPresent(UInt16.self, forKey: .apiPort) ?? d.apiPort
+        blockDoT = try c.decodeIfPresent(Bool.self, forKey: .blockDoT) ?? d.blockDoT
+        redirectDNS = try c.decodeIfPresent(Bool.self, forKey: .redirectDNS) ?? d.redirectDNS
+        stealDNS = try c.decodeIfPresent(Bool.self, forKey: .stealDNS) ?? d.stealDNS
+        killSwitch = try c.decodeIfPresent(Bool.self, forKey: .killSwitch) ?? d.killSwitch
+        blockedEndpoints = try c.decodeIfPresent([String].self, forKey: .blockedEndpoints) ?? d.blockedEndpoints
+        profiles = try c.decodeIfPresent([Profile].self, forKey: .profiles) ?? d.profiles
+        activeProfile = try c.decodeIfPresent(String.self, forKey: .activeProfile)
+        autoProfiles = try c.decodeIfPresent(Bool.self, forKey: .autoProfiles) ?? d.autoProfiles
     }
 
     public static let presets: [String: String] = [
@@ -48,8 +108,7 @@ public struct Settings: Codable, Sendable {
         "1hosts-lite": "https://raw.githubusercontent.com/badmojr/1Hosts/master/Lite/hosts.txt",
     ]
 
-    /// Un servidor DoH propi ha de ser https amb host; altrament les consultes
-    /// viatjarien en clar o cap a qualsevol lloc.
+    /// Un servidor DoH propi ha de ser https amb host.
     public static func validDoH(_ s: String) -> URL? {
         guard let u = URL(string: s), u.scheme?.lowercased() == "https",
               let h = u.host, !h.isEmpty else { return nil }
@@ -62,9 +121,7 @@ public struct Settings: Codable, Sendable {
         return [URL(string: Settings.presets["quad9"]!)!]
     }
 
-    public var dohHost: String {
-        dohEndpoints.first?.host ?? "?"
-    }
+    public var dohHost: String { dohEndpoints.first?.host ?? "?" }
 
     public static func load(_ paths: FavaritxPaths) -> Settings {
         guard let data = try? Data(contentsOf: paths.settings),

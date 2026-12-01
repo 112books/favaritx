@@ -11,9 +11,30 @@ struct Dashboard: View {
             Divider()
             statsBar
             Divider()
-            logList
+            tabsBar
+            content
         }
         .task { model.start() }
+    }
+
+    private var tabsBar: some View {
+        Picker("", selection: $model.tab) {
+            Text("Activitat DNS").tag(0)
+            Text("Connexions").tag(1)
+            Text("Navegadors").tag(2)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.tab {
+        case 1: ConnectionsPane(model: model)
+        case 2: BrowsersPane(model: model)
+        default: logList
+        }
     }
 
     private var header: some View {

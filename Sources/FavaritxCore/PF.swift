@@ -52,15 +52,53 @@ public enum PF {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// Filtering rules: no DNS-over-TLS bypass.
+    /// Interfícies físiques: per aquí no ha de sortir res en mode estricte.
+    public static func physicalInterfaces() -> [String] {
+        activeInterfaces().filter { $0.hasPrefix("en") || $0.hasPrefix("ppp") }
+    }
+
+    /// Interfícies VPN actives (les que fan de túnel).
+    public static func vpnInterfaces() -> [String] {
+        activeInterfaces().filter { $0.hasPrefix("utun") || $0.hasPrefix("ipsec") }
+    }
+
+    /// Filtering rules: kill switch, blocklist d'endpoints i DNS-over-TLS.
     public static func rulesFilter(settings: Settings) -> String {
         var lines = ["# Favaritx - regles de filtratge. No editar a ma."]
+
+        // taula d'endpoints tallats des del panell
+        lines.append("table <favaritx_blocked> persist")
+
+        // el proxy local ha de poder respondre sempre
+        lines.append("pass out quick on lo0 all")
+
+        if settings.killSwitch {
+            lines.append("# mode estricte: si la VPN cau, no surt res per la xarxa física")
+            let phys = physicalInterfaces()
+            if !phys.isEmpty {
+                lines.append("block drop out quick on { \(phys.joined(separator: " ")) } all")
+            }
+        }
+
         if settings.blockDoT {
             // sense "inet": cobreix IPv4 i IPv6
             lines.append("block drop out quick proto tcp from any to any port 853")
             lines.append("block drop out quick proto udp from any to any port 853")
         }
+
+        lines.append("block drop out quick inet from any to <favaritx_blocked>")
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Substitueix el contingut de la taula d'endpoints bloquejats.
+    @discardableResult
+    public static func setBlocked(_ ips: [String], paths: FavaritxPaths) -> Result {
+        guard isRoot else { return Result(ok: false, output: "cal root") }
+        let file = paths.home.appendingPathComponent("blocked.txt")
+        let clean = ips.filter { !$0.isEmpty && $0.rangeOfCharacter(from: CharacterSet(charactersIn: "0123456789abcdefABCDEF.:") ) != nil }
+        try? (clean.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+        let r = run("/sbin/pfctl", ["-a", anchorFilter, "-t", "favaritx_blocked", "-T", "replace", "-f", file.path])
+        return r
     }
 
     @discardableResult
@@ -77,6 +115,8 @@ public enum PF {
         let r1 = run("/sbin/pfctl", ["-a", anchorRDR, "-f", paths.anchorRDR.path])
         let r2 = run("/sbin/pfctl", ["-a", anchorFilter, "-f", paths.anchorFilter.path])
         _ = run("/sbin/pfctl", ["-e"])
+        // les taules es perden en recarregar l'anchor: les tornem a omplir
+        _ = setBlocked(settings.blockedEndpoints, paths: paths)
         let ok = r1.ok && r2.ok
         return Result(ok: ok, output: [r1.output, r2.output].joined().trimmingCharacters(in: .whitespacesAndNewlines))
     }

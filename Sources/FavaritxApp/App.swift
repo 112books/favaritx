@@ -59,6 +59,24 @@ struct MenuContent: View {
 
             Divider()
 
+            Toggle("Mode estricte (kill switch)", isOn: Binding(
+                get: { model.killSwitch },
+                set: { v in Task { await model.setKillSwitch(v) } }
+            ))
+            .help("Bloqueja tota la sortida per la xarxa física si la VPN cau")
+
+            if !model.profileNames.isEmpty {
+                Menu("Perfils") {
+                    ForEach(model.profileNames, id: \.name) { p in
+                        Button(p.name + (p.kill ? "  (estricte)" : "")) {
+                            Task { await model.applyProfile(p.name) }
+                        }
+                    }
+                }
+            }
+
+            Divider()
+
             Button("Recarrega llistes") { Task { await model.reloadLists() } }
                 .disabled(!model.reachable || model.busy)
             Button("Actualitza llistes (xarxa)") { Task { await model.updateLists() } }

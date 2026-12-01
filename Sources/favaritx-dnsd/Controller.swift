@@ -66,15 +66,64 @@ final class Controller: @unchecked Sendable {
     private func startDNSWatchdog() {
         let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "favaritx.dns.guard"))
         t.schedule(deadline: .now() + 60, repeating: 60)
-        t.setEventHandler { [weak self] in
-            guard let self else { return }
-            self.lock.lock(); let s = self.settings; self.lock.unlock()
-            guard PF.isRoot, s.enabled, s.stealDNS else { return }
+        t.setEventHandler { [weak self] in self?.maintenance() }
+        t.resume()
+        dnsTimer = t
+    }
+
+
+    func maintenance() {
+        let s = snapshot()
+        guard PF.isRoot else { return }
+        if s.enabled, s.stealDNS {
             let n = DNSConfig.enforce()
             if n > 0 { Log.shared.info("DNS reorganitzat a \(n) serveis") }
         }
-        t.resume()
-        dnsTimer = t
+        if s.enabled, s.autoProfiles, !s.profiles.isEmpty { autoSelectProfile() }
+        if s.enabled, s.killSwitch {
+            _ = PF.apply(settings: s, paths: paths, localPort: port)
+        }
+    }
+
+    /// SSID de la wifi activa (nil si vas per cable).
+    func currentSSID() -> String? {
+        let out = PF.run("/usr/sbin/ipconfig", ["getsummary", "en0"]).output
+        for line in out.split(separator: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("SSID :") {
+                let v = t.dropFirst(6).trimmingCharacters(in: .whitespaces)
+                if !v.isEmpty && v != "<redacted>" { return v }
+            }
+        }
+        return nil
+    }
+
+    func autoSelectProfile() {
+        guard let ssid = currentSSID() else { return }
+        let s = snapshot()
+        guard let match = s.profiles.first(where: { $0.ssid == ssid }) else { return }
+        guard s.activeProfile != match.name else { return }
+        Log.shared.info("xarxa \(ssid): aplico el perfil \(match.name)")
+        var ns = s
+        apply(profile: match, to: &ns)
+        ns.activeProfile = match.name
+        lock.lock(); settings = ns; lock.unlock()
+        try? ns.save(paths)
+        afterSettingsChange(ns)
+    }
+
+    func apply(profile p: Profile, to s: inout Settings) {
+        s.upstream = p.upstream
+        s.enabledLists = p.enabledLists
+        s.killSwitch = p.killSwitch
+        s.blockDoT = p.blockDoT
+    }
+
+    func afterSettingsChange(_ s: Settings) {
+        resolver.doh.setEndpoints(s.dohEndpoints)
+        resolver.enabled = s.enabled
+        reloadLists()
+        applyPF()
     }
 
     // MARK: lists
@@ -190,6 +239,9 @@ final class Controller: @unchecked Sendable {
                 "pfRoot": PF.isRoot,
                 "interfaces": PF.activeInterfaces(),
                 "lastError": lastError as Any? ?? NSNull(),
+                "killSwitch": s.killSwitch,
+                "activeProfile": s.activeProfile as Any? ?? NSNull(),
+                "blockedEndpoints": s.blockedEndpoints.count,
                 "lists": blocklist.stats.map { ["name": $0.key, "count": $0.value] },
                 "version": "1.0",
             ])
@@ -209,6 +261,107 @@ final class Controller: @unchecked Sendable {
             applyPF()
             Log.shared.info("protecció \(value ? "activada" : "desactivada")")
             return (200, ["enabled": value])
+
+        case ("GET", "/api/connections"):
+            let onlyExternal = (req.query["all"] ?? "0") != "1"
+            var items = Connections.snapshot(force: req.query["force"] == "1")
+            if onlyExternal { items = items.filter { !Connections.isLoopback($0.remote) } }
+            return (200, ["connections": items.map { $0.json }])
+
+        case ("POST", "/api/block"):
+            let o = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
+            guard let ip = o?["ip"] as? String, !ip.isEmpty else { return (400, ["error": "falta ip"]) }
+            lock.lock()
+            if !settings.blockedEndpoints.contains(ip) { settings.blockedEndpoints.append(ip) }
+            let s = settings
+            lock.unlock()
+            try? s.save(paths)
+            let r = PF.setBlocked(s.blockedEndpoints, paths: paths)
+            Log.shared.info("endpoint bloquejat: \(ip) (ok=\(r.ok))")
+            return (200, ["ok": r.ok, "blocked": s.blockedEndpoints])
+
+        case ("POST", "/api/unblock"):
+            let o = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
+            guard let ip = o?["ip"] as? String else { return (400, ["error": "falta ip"]) }
+            lock.lock()
+            settings.blockedEndpoints.removeAll { $0 == ip }
+            let s = settings
+            lock.unlock()
+            try? s.save(paths)
+            let r = PF.setBlocked(s.blockedEndpoints, paths: paths)
+            return (200, ["ok": r.ok, "blocked": s.blockedEndpoints])
+
+        case ("POST", "/api/kill"):
+            let o = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
+            guard let n = o?["pid"] as? Int, n > 1 else { return (400, ["error": "falta pid"]) }
+            let pid = Int32(n)
+            guard pid != getpid() else { return (400, ["error": "no em matis"]) }
+            let ok = kill(pid, SIGTERM) == 0
+            Log.shared.info("tancament del proces \(pid): \(ok ? "fet" : "error")")
+            return (200, ["ok": ok])
+
+        case ("GET", "/api/profiles"):
+            let s = snapshot()
+            let list: [[String: Any]] = s.profiles.map { p in
+                ["name": p.name, "ssid": p.ssid as Any? ?? NSNull(),
+                 "upstream": p.upstream, "killSwitch": p.killSwitch,
+                 "enabledLists": p.enabledLists]
+            }
+            return (200, ["profiles": list, "active": s.activeProfile as Any? ?? NSNull(), "auto": s.autoProfiles])
+
+        case ("POST", "/api/profiles"):
+            let o = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
+            guard let arr = o?["profiles"] as? [[String: Any]] else { return (400, ["error": "falta profiles"]) }
+            var list: [Profile] = []
+            for d in arr {
+                guard let name = d["name"] as? String, !name.isEmpty else { continue }
+                list.append(Profile(name: name,
+                                    ssid: d["ssid"] as? String,
+                                    upstream: d["upstream"] as? String ?? "quad9",
+                                    enabledLists: d["enabledLists"] as? [String] ?? Settings.builtinLists.keys.sorted(),
+                                    killSwitch: d["killSwitch"] as? Bool ?? false,
+                                    blockDoT: d["blockDoT"] as? Bool ?? true))
+            }
+            var s = snapshot()
+            s.profiles = list
+            if let a = o?["auto"] as? Bool { s.autoProfiles = a }
+            lock.lock(); settings = s; lock.unlock()
+            try? s.save(paths)
+            return (200, ["ok": true, "profiles": list.count])
+
+        case ("POST", "/api/profiles/apply"):
+            let o = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
+            guard let name = o?["name"] as? String else { return (400, ["error": "falta name"]) }
+            var s = snapshot()
+            guard let prof = s.profiles.first(where: { $0.name == name }) else {
+                return (404, ["error": "perfil desconegut"])
+            }
+            apply(profile: prof, to: &s)
+            s.activeProfile = prof.name
+            lock.lock(); settings = s; lock.unlock()
+            try? s.save(paths)
+            afterSettingsChange(s)
+            Log.shared.info("perfil aplicat: \(name)")
+            return (200, ["ok": true, "active": name])
+
+        case ("POST", "/api/killswitch"):
+            let o = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
+            let value = o?["value"] as? Bool ?? !snapshot().killSwitch
+            var s = snapshot()
+            s.killSwitch = value
+            lock.lock(); settings = s; lock.unlock()
+            try? s.save(paths)
+            applyPF()
+            Log.shared.info("mode estricte \(value ? "activat" : "desactivat")")
+            return (200, ["killSwitch": value, "vpn": PF.vpnInterfaces()])
+
+        case ("GET", "/api/browsers"):
+            let found = BrowserAudit.run()
+            var note = ""
+            if found.isEmpty {
+                note = "El motor no pot llegir les carpetes dels navegadors. macOS les protegeix: cal donar Acces Total al Disc a favaritx-dnsd (Ajustos del Sistema > Privadesa i seguretat > Acces Total al Disc)."
+            }
+            return (200, ["browsers": found.map { $0.json }, "note": note])
 
         case ("POST", "/api/lists/reload"):
             reloadLists()

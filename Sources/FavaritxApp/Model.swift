@@ -19,6 +19,13 @@ final class Model: ObservableObject {
     @Published var entries: [APIClient.Entry] = []
     @Published var busy = false
     @Published var filterBlockedOnly = false
+    @Published var connections: [APIClient.Conn] = []
+    @Published var browsers: [APIClient.BrowserStatus] = []
+    @Published var profileNames: [(name: String, ssid: String?, kill: Bool)] = []
+    @Published var activeProfile: String?
+    @Published var killSwitch = false
+    @Published var tab = 0
+    private var tick = 0
 
     private var client: APIClient?
     private var task: Task<Void, Never>?
@@ -60,11 +67,19 @@ final class Model: ObservableObject {
             dohHost = s.upstream
             lists = s.lists
             pfHooked = s.pfHooked
+            killSwitch = s.killSwitch
             lastError = s.lastError
         } else {
             reachable = false
         }
         entries = await client.recentQueries(limit: 200, outcome: filterBlockedOnly ? "blocked" : nil)
+        tick += 1
+        if tick % 3 == 0 {
+            connections = await client.connections()
+            let p = await client.profiles()
+            profileNames = p.list
+            activeProfile = p.active
+        }
     }
 
     func setEnabled(_ on: Bool) async {
@@ -92,6 +107,40 @@ final class Model: ObservableObject {
     func allow(_ domain: String) async {
         _ = await client?.allow(domain)
         await refresh()
+    }
+
+    func loadBrowsers() async {
+        browsers = await client?.browsers() ?? []
+    }
+
+    func blockEndpoint(_ ip: String) async {
+        _ = await client?.block(ip)
+        await refresh()
+    }
+
+    func unblockEndpoint(_ ip: String) async {
+        _ = await client?.unblock(ip)
+        await refresh()
+    }
+
+    func terminate(pid: Int) async {
+        _ = await client?.kill(pid: pid)
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        await refresh()
+    }
+
+    func applyProfile(_ name: String) async {
+        busy = true
+        _ = await client?.applyProfile(name)
+        await refresh()
+        busy = false
+    }
+
+    func setKillSwitch(_ on: Bool) async {
+        busy = true
+        _ = await client?.setKillSwitch(on)
+        await refresh()
+        busy = false
     }
 
     func flushCache() async {

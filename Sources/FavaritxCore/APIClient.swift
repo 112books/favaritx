@@ -25,6 +25,8 @@ public final class APIClient: @unchecked Sendable {
         public var counters: [String: Int] = [:]
         public var lists: [(name: String, count: Int)] = []
         public var pfHooked = false
+        public var killSwitch = false
+        public var activeProfile: String?
         public var lastError: String?
         public var reachable = false
     }
@@ -40,6 +42,8 @@ public final class APIClient: @unchecked Sendable {
         s.cacheEntries = obj["cacheEntries"] as? Int ?? 0
         s.counters = (obj["counters"] as? [String: Int]) ?? [:]
         s.pfHooked = obj["pfHooked"] as? Bool ?? false
+        s.killSwitch = obj["killSwitch"] as? Bool ?? false
+        s.activeProfile = obj["activeProfile"] as? String
         s.lastError = obj["lastError"] as? String
         if let lists = obj["lists"] as? [[String: Any]] {
             s.lists = lists.compactMap { d in
@@ -98,7 +102,80 @@ public final class APIClient: @unchecked Sendable {
         (await post("/api/cache/flush", [:])) != nil
     }
 
+    // MARK: funcionalitats (connexions, perfils, mode estricte)
+
+    public struct Conn: Identifiable, Sendable {
+        public let id: String
+        public let pid: Int
+        public let process: String
+        public let remote: String
+        public let port: Int
+    }
+
+    public struct BrowserStatus: Identifiable, Sendable {
+        public var id: String { browser }
+        public let browser: String
+        public let mode: String
+        public let detail: String
+        public let bypassing: Bool
+    }
+
+    public func connections() async -> [Conn] {
+        guard let obj = await get("/api/connections"),
+              let arr = obj["connections"] as? [[String: Any]] else { return [] }
+        return arr.compactMap { d in
+            guard let pid = d["pid"] as? Int, let proc = d["process"] as? String,
+                  let remote = d["remote"] as? String else { return nil }
+            let port = d["port"] as? Int ?? 0
+            return Conn(id: "\(pid)|\(remote)|\(port)", pid: pid, process: proc,
+                        remote: remote, port: port)
+        }
+    }
+
+    public func browsers() async -> [BrowserStatus] {
+        guard let obj = await get("/api/browsers"),
+              let arr = obj["browsers"] as? [[String: Any]] else { return [] }
+        return arr.compactMap { d in
+            guard let b = d["browser"] as? String else { return nil }
+            return BrowserStatus(browser: b,
+                                 mode: d["mode"] as? String ?? "?",
+                                 detail: d["detail"] as? String ?? "",
+                                 bypassing: d["bypassing"] as? Bool ?? false)
+        }
+    }
+
+    @discardableResult public func block(_ ip: String) async -> Bool {
+        (await post("/api/block", ["ip": ip])) != nil
+    }
+
+    @discardableResult public func unblock(_ ip: String) async -> Bool {
+        (await post("/api/unblock", ["ip": ip])) != nil
+    }
+
+    @discardableResult public func kill(pid: Int) async -> Bool {
+        (await post("/api/kill", ["pid": pid])) != nil
+    }
+
+    public func profiles() async -> (list: [(name: String, ssid: String?, kill: Bool)], active: String?, auto: Bool) {
+        guard let obj = await get("/api/profiles") else { return ([], nil, false) }
+        let arr = obj["profiles"] as? [[String: Any]] ?? []
+        let list = arr.compactMap { d -> (name: String, ssid: String?, kill: Bool)? in
+            guard let n = d["name"] as? String else { return nil }
+            return (n, d["ssid"] as? String, d["killSwitch"] as? Bool ?? false)
+        }
+        return (list, obj["active"] as? String, obj["auto"] as? Bool ?? false)
+    }
+
+    @discardableResult public func applyProfile(_ name: String) async -> Bool {
+        (await post("/api/profiles/apply", ["name": name])) != nil
+    }
+
+    @discardableResult public func setKillSwitch(_ on: Bool) async -> Bool {
+        (await post("/api/killswitch", ["value": on])) != nil
+    }
+
     // MARK: transport
+
 
     private func request(_ method: String, _ path: String, _ body: [String: Any]?) -> URLRequest {
         var req = URLRequest(url: URL(string: path, relativeTo: base)!)

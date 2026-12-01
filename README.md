@@ -13,6 +13,40 @@ Fet per no haver de triar entre *de pagament* i *interfície impossible*.
 - **Llistes al dia**: es tornen a baixar soles quan tenen més d'una setmana.
 - **Interruptor** per pausar-ho tot sense tocar res.
 
+
+## Fase 2: el que ja hi és
+
+### Connexions per aplicació (panell → Connexions)
+Mostra quina app té oberta cada connexió TCP (procés, camí i IP remota) i permet
+actuar-hi: **Talla** bloqueja aquella adreça a pf (taula favaritx_blocked) i
+**Tanca** envia SIGTERM al procés.
+
+> macOS no permet bloquejar per aplicació de veritat sense el permís Network
+> Extension d'Apple. Això és el que sí que es pot fer sense dependre de ningú:
+> veure-ho i tallar-ho.
+
+### Mode estricte (kill switch)
+Bloqueja tota la sortida per les interfícies físiques (en0, en1, ppp*).
+Pensat per quan fas servir una VPN: si el túnel cau, no s'escola res.
+**Avís:** si no tens cap VPN activa, això et deixa sense xarxa. Es desactiva
+igual, des del mateix menú (la connexió amb el motor és per loopback).
+
+### Perfils per xarxa
+Perfils amb upstream, llistes i estrictesa propis, associats a un SSID. Amb
+auto activat, el motor mira l'SSID cada minut i aplica el perfil que toqui.
+
+### Auditoria de navegadors
+Detecta si Firefox/Chrome/Brave/Edge porten el seu propi DNS-over-HTTPS (que es
+saltaria el filtre). Requereix que el dimoni tingui **Accés Total al Disc**:
+Ajustos del Sistema → Privadesa i seguretat → Accés Total al Disc → afegir-hi
+/usr/local/libexec/favaritx/favaritx-dnsd. Sense aquest permís, el panell t'ho diu.
+
+### API nova
+
+    GET  /api/connections      POST /api/block      POST /api/unblock
+    POST /api/kill             GET  /api/profiles   POST /api/profiles
+    POST /api/profiles/apply   POST /api/killswitch GET  /api/browsers
+
 ## Requisits
 
 - macOS 14 o superior (provat a macOS 27, arm64).

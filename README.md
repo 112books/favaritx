@@ -81,7 +81,7 @@ Si les poses al final del fitxer, `pfctl -n -f` falla amb *"Rules must be in ord
 | Servei | `/Library/LaunchDaemons/com.favaritx.dnsd.plist` |
 | Regles | `/etc/pf.conf` (còpia: `/etc/pf.conf.favaritx.bak`) |
 | App | `/Applications/Favàritx.app` |
-| Registre | `/var/log/com.favaritx.dnsd.log` |
+| Registre | `/usr/local/etc/favaritx/favaritx.log` (rotació als 5 MB) |
 
 ## Problemes coneguts
 

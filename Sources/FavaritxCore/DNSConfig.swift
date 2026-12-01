@@ -43,9 +43,13 @@ public enum DNSConfig {
         paths.home.appendingPathComponent("dns-backup.json")
     }
 
+    /// Desa els servidors originals només la primera vegada. Si es tornés a
+    /// desar a cada arrencada, la còpia ja contindria 127.0.0.1 i
+    /// --restore-dns deixaria el sistema apuntant a un proxy mort.
     public static func saveBackup(_ paths: FavaritxPaths) {
+        if loadBackup(paths) != nil { return }
         var current: [String: [String]] = [:]
-        for s in activeServices() { current[s] = servers(for: s) }
+        for s in activeServices() { current[s] = servers(for: s).filter { $0 != localServer } }
         let b = Backup(servers: current, at: Date())
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -84,8 +88,9 @@ public enum DNSConfig {
         let active = Set(activeServices())
         var n = 0
         for (service, original) in b.servers where active.contains(service) {
-            if setServers(original, for: service) { n += 1 }
+            if setServers(original.filter { $0 != localServer }, for: service) { n += 1 }
         }
+        if n > 0 { try? FileManager.default.removeItem(at: backupPath(paths)) }
         return n
     }
 }

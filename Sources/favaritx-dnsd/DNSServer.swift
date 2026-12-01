@@ -13,10 +13,13 @@ final class DNSServer {
 
     func start(port: UInt16) throws {
         let p = NWEndpoint.Port(rawValue: port)!
+        // només loopback: no volem ser un resolutor obert per a la xarxa local
+        let local = NWEndpoint.hostPort(host: "127.0.0.1", port: p)
 
         let uParams = NWParameters.udp
         uParams.allowLocalEndpointReuse = true
-        let u = try NWListener(using: uParams, on: p)
+        uParams.requiredLocalEndpoint = local
+        let u = try NWListener(using: uParams)
         u.newConnectionHandler = { [weak self] conn in
             guard let self else { conn.cancel(); return }
             conn.start(queue: self.queue)
@@ -36,7 +39,8 @@ final class DNSServer {
 
         let tParams = NWParameters.tcp
         tParams.allowLocalEndpointReuse = true
-        let t = try NWListener(using: tParams, on: p)
+        tParams.requiredLocalEndpoint = local
+        let t = try NWListener(using: tParams)
         t.newConnectionHandler = { [weak self] conn in
             guard let self else { conn.cancel(); return }
             conn.start(queue: self.queue)

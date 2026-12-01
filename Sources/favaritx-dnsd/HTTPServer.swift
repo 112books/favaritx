@@ -70,6 +70,10 @@ final class HTTPServer {
                     headers[k] = v
                 }
                 let contentLength = Int(headers["content-length"] ?? "0") ?? 0
+                // un valor negatiu feia petar el dimoni (rang invàlid) abans de comprovar el token
+                guard contentLength >= 0, contentLength <= 1 << 20 else {
+                    return self.respond(conn, 400, ["error": "content-length invalid"])
+                }
                 let bodyStart = sep.upperBound
                 if buf.count - bodyStart < contentLength {
                     return self.read(conn, buffer: buf)   // need more body

@@ -6,6 +6,13 @@ cd "$(dirname "$0")"
 CONF=/usr/local/etc/favaritx
 if [[ $EUID -ne 0 ]]; then echo "Cal root: sudo ./uninstall.sh"; exit 1; fi
 
+echo "==> Restaurant el DNS del sistema"
+if [[ -x /usr/local/libexec/favaritx/favaritx-dnsd ]]; then
+    /usr/local/libexec/favaritx/favaritx-dnsd --restore-dns || true
+else
+    echo "    (binari no trobat; revisa la configuració de xarxa a mà)"
+fi
+
 echo "==> Aturant el servei"
 launchctl bootout system/com.favaritx.dnsd 2>/dev/null || true
 rm -f /Library/LaunchDaemons/com.favaritx.dnsd.plist

@@ -1,0 +1,91 @@
+import Foundation
+
+/// Configura el resolutor del sistema cap al proxy local.
+///
+/// A macOS, les regles rdr de pf no intercepten el transit que genera el
+/// mateix equip (nomes el que travessa la interficie), aixi que la manera
+/// fiable de fer que totes les consultes passin pel filtre es dir-li al
+/// sistema que el seu servidor DNS es 127.0.0.1.
+public enum DNSConfig {
+    public static let localServer = "127.0.0.1"
+
+    public struct Backup: Codable {
+        public var servers: [String: [String]]
+        public var at: Date
+    }
+
+    public static func activeServices() -> [String] {
+        let out = PF.run("/usr/sbin/networksetup", ["-listallnetworkservices"]).output
+        return out
+            .split(separator: "\n")
+            .dropFirst()
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("*") }
+    }
+
+    public static func servers(for service: String) -> [String] {
+        let out = PF.run("/usr/sbin/networksetup", ["-getdnsservers", service]).output
+        if out.lowercased().contains("aren't any") { return [] }
+        return out.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    @discardableResult
+    public static func setServers(_ servers: [String], for service: String) -> Bool {
+        if servers.isEmpty {
+            return PF.run("/usr/sbin/networksetup", ["-setdnsservers", service, "Empty"]).ok
+        }
+        return PF.run("/usr/sbin/networksetup", ["-setdnsservers", service] + servers).ok
+    }
+
+    public static func backupPath(_ paths: FavaritxPaths) -> URL {
+        paths.home.appendingPathComponent("dns-backup.json")
+    }
+
+    public static func saveBackup(_ paths: FavaritxPaths) {
+        var current: [String: [String]] = [:]
+        for s in activeServices() { current[s] = servers(for: s) }
+        let b = Backup(servers: current, at: Date())
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? enc.encode(b) {
+            try? data.write(to: backupPath(paths), options: .atomic)
+        }
+    }
+
+    public static func loadBackup(_ paths: FavaritxPaths) -> Backup? {
+        guard let data = try? Data(contentsOf: backupPath(paths)) else { return nil }
+        return try? JSONDecoder().decode(Backup.self, from: data)
+    }
+
+    /// Posa 127.0.0.1 al davant dels servidors de cada servei actiu.
+    /// Deixem els originals darrere com a reserva si el proxy cau.
+    @discardableResult
+    public static func enforce() -> Int {
+        var changed = 0
+        for s in activeServices() {
+            let cur = servers(for: s)
+            if cur.first == localServer { continue }
+            let rest = cur.filter { $0 != localServer }
+            if setServers([localServer] + rest, for: s) { changed += 1 }
+        }
+        return changed
+    }
+
+    public static var isPointingToLocal: Bool {
+        let services = activeServices()
+        guard !services.isEmpty else { return false }
+        return services.allSatisfy { servers(for: $0).first == localServer }
+    }
+
+    public static func restore(_ paths: FavaritxPaths) -> Int {
+        guard let b = loadBackup(paths) else { return 0 }
+        let active = Set(activeServices())
+        var n = 0
+        for (service, original) in b.servers where active.contains(service) {
+            if setServers(original, for: service) { n += 1 }
+        }
+        return n
+    }
+}

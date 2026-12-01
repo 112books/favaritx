@@ -39,6 +39,12 @@ final class Controller: @unchecked Sendable {
             Task { await self.downloadLists() }
         }
         if PF.isRoot {
+            if settings.stealDNS {
+                DNSConfig.saveBackup(paths)
+                let n = DNSConfig.enforce()
+                Log.shared.info("DNS del sistema apuntat a 127.0.0.1 (\(n) serveis)")
+                startDNSWatchdog()
+            }
             let r = PF.apply(settings: settings, paths: paths, localPort: port)
             if !r.ok { lastError = r.output; Log.shared.warn("pf: \(r.output)") }
             if !PF.pfConfHooked() {
@@ -47,6 +53,23 @@ final class Controller: @unchecked Sendable {
         } else {
             Log.shared.warn("sense root: no s'apliquen regles pf (mode desenvolupament)")
         }
+    }
+
+    private var dnsTimer: DispatchSourceTimer?
+
+    /// Si canvia la xarxa (nou wifi, cable), tornem a apuntar el DNS local.
+    private func startDNSWatchdog() {
+        let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "favaritx.dns.guard"))
+        t.schedule(deadline: .now() + 60, repeating: 60)
+        t.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); let s = self.settings; self.lock.unlock()
+            guard PF.isRoot, s.enabled, s.stealDNS else { return }
+            let n = DNSConfig.enforce()
+            if n > 0 { Log.shared.info("DNS reorganitzat a \(n) serveis") }
+        }
+        t.resume()
+        dnsTimer = t
     }
 
     // MARK: lists
@@ -119,6 +142,7 @@ final class Controller: @unchecked Sendable {
                 "cacheEntries": cache.count,
                 "counters": queries.counters(),
                 "pfHooked": PF.pfConfHooked(),
+                "dnsLocal": DNSConfig.isPointingToLocal,
                 "pfRoot": PF.isRoot,
                 "interfaces": PF.activeInterfaces(),
                 "lastError": lastError as Any? ?? NSNull(),
@@ -202,6 +226,7 @@ final class Controller: @unchecked Sendable {
             if let c = obj["customDoH"] as? String { settings.customDoH = c }
             if let b = obj["blockDoT"] as? Bool { settings.blockDoT = b }
             if let r = obj["redirectDNS"] as? Bool { settings.redirectDNS = r }
+            if let d = obj["stealDNS"] as? Bool { settings.stealDNS = d }
             if let l = obj["enabledLists"] as? [String] { settings.enabledLists = l }
             let s = settings
             lock.unlock()

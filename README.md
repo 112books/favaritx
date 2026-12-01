@@ -6,18 +6,17 @@ Fet per no haver de triar entre *de pagament* i *interfície impossible*.
 
 ## Què fa
 
-- **DNS xifrat (DNS-over-HTTPS).** Totes les consultes del sistema (port 53, UDP i TCP) es redirigeixen amb `pf` a un proxy local que les xifra cap a Quad9 / Cloudflare / Mullvad / AdGuard. El wifi d'un bar o hotel ja no veu quins dominis visites.
+- **DNS xifrat (DNS-over-HTTPS).** Totes les consultes del Mac passen per un proxy local que les xifra cap a Quad9 / Cloudflare / Mullvad / AdGuard. El wifi d'un bar o d'un hotel ja no veu quins dominis visites.
 - **Bloqueig de DNS-over-TLS (port 853)**, perquè cap app no es pugui saltar el filtre.
-- **Llista negra de dominis** (~80.000 amb StevenBlack), amb coincidència per sufix: si `doubleclick.net` hi és, `ads.doubleclick.net` també cau.
-- **Memòria cau** amb TTL respectat.
-- **Excepcions** d'un clic des del panell quan alguna cosa necessària queda bloquejada.
+- **Llista negra de dominis** (270.000 per defecte: StevenBlack + 1Hosts Lite), amb coincidència per sufix: si `doubleclick.net` hi és, `ads.doubleclick.net` també cau.
+- **Memòria cau** amb TTL respectat i **excepcions** d'un clic des del panell.
 - **Interruptor** per pausar-ho tot sense tocar res.
 
 ## Requisits
 
 - macOS 14 o superior (provat a macOS 27, arm64).
-- Command Line Tools de Xcode (`xcode-select --install`). **No cal Xcode complet.**
-- Cap dependència externa: tot és Swift + Foundation + Network.framework.
+- Command Line Tools (`xcode-select --install`). **No cal Xcode complet.**
+- Cap dependència externa: Swift + Foundation + Network.framework.
 
 ## Instal·lació
 
@@ -28,89 +27,105 @@ cd favaritx
 sudo ./install.sh   # dimoni + regles pf + app a /Applications
 ```
 
-Desinstal·lar: `sudo ./uninstall.sh` (o `--purge` per esborrar també la configuració).
+Desinstal·lar: `sudo ./uninstall.sh` (restaura el DNS del sistema; `--purge` esborra també la configuració).
 
-## Arquitectura
+## Com funciona
 
 ```
-   app qualsevol
-        │  DNS a 8.8.8.8:53
+   qualsevol app del Mac
+        │
         ▼
-   ┌─────────────┐   rdr de pf          ┌──────────────────┐
-   │   pf (nucli)│ ───────────────────► │ favaritx-dnsd    │
-   │   anchors   │  127.0.0.1:53        │ (root, launchd)  │
-   │ com.favaritx│                      │  1. llista       │
-   └─────────────┘                      │  2. memòria cau  │
-                                        │  3. DoH xifrat   │
-                                        └────────┬─────────┘
-                                                 ▼
-                                          Quad9 / Cloudflare
+   resolutor del sistema (servidors: 127.0.0.1 + els originals de reserva)
+        │
+        ▼
+   ┌────────────────────┐        ┌──────────────────────┐
+   │ favaritx-dnsd      │        │ pf                   │
+   │ root · launchd     │        │ com.favaritx/rdr     │
+   │ 1. llista          │        │ com.favaritx/filter  │
+   │ 2. memòria cau     │        └──────────────────────┘
+   │ 3. DoH xifrat      │
+   └─────────┬──────────┘
+             ▼
+        Quad9 (HTTPS)
 
-   Favàritx.app ──HTTP 127.0.0.1:8471 + token──► control
+   Favàritx.app ── HTTP 127.0.0.1:8471 + token ──► control
 ```
 
-**Per què no amb Network Extension:** les apps que volen interceptar per aplicació necessiten un permís especial d'Apple que no s'atorga a projectes personals. Amb `pf` + `launchd` s'aconsegueix el mateix efecte a nivell de DNS sense dependre de ningú.
+### Tres decisions de disseny
 
-### Detall: dos anchors
+**1. El DNS del sistema s'apunta a `127.0.0.1`.** Les regles `rdr` de `pf` a macOS **no intercepten el trànsit generat pel mateix equip**, només el que travessa una interfície. Per això el dimoni fa servir `networksetup` per posar `127.0.0.1` al davant dels servidors de cada servei de xarxa i deixa els originals darrere: si el dimoni cau, el sistema encara té un resolutor de reserva. Es desa una còpia a `dns-backup.json` i `--restore-dns` ho desfà.
 
-macOS `pf` exigeix que les regles de traducció (`rdr`) es declarin **abans** que les de filtratge. Per això hi ha dos punts d'ancoratge, inserits just després dels d'Apple:
+**2. Dos anchors, no un.** `pf` exigeix les regles de traducció (`rdr`) **abans** de les de filtratge, i un anchor no pot tenir les dues coses. A més, s'han d'inserir just després dels d'Apple:
 
 ```
 rdr-anchor "com.apple/*"
 rdr-anchor "com.favaritx/rdr"          ← nou
-anchor   "com.apple/*"
-anchor   "com.favaritx/filter"         ← nou
+dummynet-anchor "com.apple/*"
+anchor "com.apple/*"
+anchor "com.favaritx/filter"           ← nou
 ```
+
+Si les poses al final del fitxer, `pfctl -n -f` falla amb *"Rules must be in order: options, normalization, queueing, translation, filtering"*.
+
+**3. Sense Network Extension.** Les apps que volen interceptar per aplicació necessiten un permís especial d'Apple que no s'atorga a projectes personals. Amb `pf` + `launchd` s'aconsegueix el mateix efecte a nivell de DNS sense dependre de ningú.
 
 ## Què toca del sistema
 
 | Element | Ubicació |
 |---|---|
-| Binaris | `/usr/local/libexec/favaritx/favaritx-dnsd` |
+| Binari | `/usr/local/libexec/favaritx/favaritx-dnsd` |
 | Configuració | `/usr/local/etc/favaritx/` |
 | Servei | `/Library/LaunchDaemons/com.favaritx.dnsd.plist` |
-| Regles | anchors `com.favaritx/rdr` i `com.favaritx/filter` a `/etc/pf.conf` (còpia: `/etc/pf.conf.favaritx.bak`) |
+| Regles | `/etc/pf.conf` (còpia: `/etc/pf.conf.favaritx.bak`) |
 | App | `/Applications/Favàritx.app` |
 | Registre | `/var/log/com.favaritx.dnsd.log` |
 
-## Si et quedes sense internet
+## Problemes coneguts
 
-Gairebé sempre serà que el dimoni no corre: tot el DNS passa per ell. Sortida d'emergència:
+| Símptoma | Causa | Solució |
+|---|---|---|
+| L'app diu "el motor no respon" en arrencar | carregar 270k dominis triga ~6 s | espera 10 s i refresca |
+| Sense internet | el dimoni no corre i el DNS apunta al proxy | `sudo launchctl kickstart -k system/com.favaritx.dnsd` |
+| `launchctl bootstrap`: *Input/output error* | `ProgramArguments` apunta a un camí inexistent | revisa el plist amb `plutil -p` |
+| `Rules must be in order` a `pfctl -n` | anchors al final de `pf.conf` | torna a executar `install.sh` |
+
+Emergència:
 
 ```bash
+sudo /usr/local/libexec/favaritx/favaritx-dnsd --restore-dns
 sudo pfctl -a com.favaritx/rdr -F rules
 sudo pfctl -a com.favaritx/filter -F rules
 ```
 
-Llavors mira `/var/log/com.favaritx.dnsd.log`.
+## Limitacions honestes
 
-## Què guanyes i què no
-
-**Sí:** el proveïdor de xarxa no veu els dominis que visites; publicitat i telemetria per domini bloquejades abans de sortir.
-
-**No:** no és una VPN (la teva IP segueix sent la de casa); el servidor DoH veu quins dominis preguntes; **Firefox i Chrome amb DoH propi activat se salten el filtre** (desactiva *secure DNS* al navegador); no bloqueja per aplicació.
+- No és una VPN: la teva IP segueix sent la de casa.
+- El servidor DoH veu quins dominis preguntes (no la resta del tràfic).
+- **Firefox i Chrome amb DoH propi activat se salten el filtre** (desactiva *secure DNS* al navegador).
+- No bloqueja per aplicació, ni connexions directes per IP.
 
 ## Desenvolupament
 
 ```bash
-swift build --disable-sandbox          # compilar
-./dist/favaritx-dnsd --dev             # motor sense root, port 5399 (5353 és mDNS)
-./dist/favaritx-dnsd --dump-rdr        # veure les regles de traducció
-./dist/favaritx-dnsd --dump-rules      # veure les regles de filtratge
+swift build --disable-sandbox       # compilar
+./dist/favaritx-dnsd --dev          # motor sense root, port 5399 (5353 és mDNS)
+./dist/favaritx-dnsd --dump-rdr     # regles de traducció
+./dist/favaritx-dnsd --dump-rules   # regles de filtratge
+./dist/favaritx-dnsd --restore-dns  # desfer el canvi de DNS
 dig +short @127.0.0.1 -p 5399 example.com
 ```
 
-API local (només `127.0.0.1`, amb token de `api-token`):
+API local (només `127.0.0.1:8471`, token a `api-token`):
 
 ```
-GET  /api/status      GET /api/log        GET /api/settings
-POST /api/enabled     POST /api/allow     POST /api/lists/update
-POST /api/lists/reload POST /api/cache/flush POST /api/pf/apply
+GET  /api/status        GET /api/log          GET /api/settings
+POST /api/enabled       POST /api/allow       POST /api/lists/update
+POST /api/lists/reload  POST /api/cache/flush POST /api/pf/apply
 ```
 
 ## Pendent
 
-- Bloqueig per aplicació (`connexió → PID → app` amb `libproc`, traduït a regles `pf`).
+- Bloqueig per aplicació (`connexió → PID → app` amb `libproc`).
 - Kill switch de VPN.
-- Perfils (casa / wifi públic / viatge).
-- Actualització automàtica de llistes.
+- Perfils per xarxa.
+- Càrrega de llistes més ràpida (ara 6 s per 270k dominis).

@@ -10,6 +10,7 @@ public struct Settings: Codable, Sendable {
     public var apiPort: UInt16
     public var blockDoT: Bool
     public var redirectDNS: Bool
+    public var stealDNS: Bool
 
     public init(enabled: Bool = true,
                 upstream: String = "quad9",
@@ -19,7 +20,8 @@ public struct Settings: Codable, Sendable {
                 port: UInt16 = 53,
                 apiPort: UInt16 = 8471,
                 blockDoT: Bool = true,
-                redirectDNS: Bool = true) {
+                redirectDNS: Bool = true,
+                stealDNS: Bool = true) {
         self.enabled = enabled
         self.upstream = upstream
         self.customDoH = customDoH
@@ -29,6 +31,7 @@ public struct Settings: Codable, Sendable {
         self.apiPort = apiPort
         self.blockDoT = blockDoT
         self.redirectDNS = redirectDNS
+        self.stealDNS = stealDNS
     }
 
     public static let presets: [String: String] = [

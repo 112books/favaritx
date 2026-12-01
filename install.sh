@@ -75,10 +75,25 @@ fi
 
 echo "==> 4/6 Servei (LaunchDaemon)"
 install -m 644 scripts/com.favaritx.dnsd.plist "$LA"
+chown root:wheel "$LA"; chmod 644 "$LA"
+xattr -c "$LA" 2>/dev/null || true
+xattr -c "$PREFIX/favaritx-dnsd" 2>/dev/null || true
 launchctl bootout system/com.favaritx.dnsd 2>/dev/null || true
-launchctl bootstrap system "$LA"
+sleep 1
+BOOTED=1
+for i in 1 2 3; do
+    if launchctl bootstrap system "$LA" 2>/tmp/fav.boot.err; then BOOTED=0; break; fi
+    echo "    intent $i de càrrega ha fallat: $(cat /tmp/fav.boot.err)"
+    sleep 2
+done
+if [[ $BOOTED -ne 0 ]]; then
+    echo "    ERROR: launchd no ha pogut carregar el servei."
+    echo "    Comprova que ProgramArguments del plist apunta a $PREFIX/favaritx-dnsd"
+    exit 1
+fi
 launchctl kickstart -k system/com.favaritx.dnsd 2>/dev/null || true
-sleep 2
+# carregar 270.000 dominis triga uns quants segons
+sleep 10
 
 echo "==> 5/6 Activant pf"
 pfctl -f "$PF_CONF" >/dev/null 2>&1 || true

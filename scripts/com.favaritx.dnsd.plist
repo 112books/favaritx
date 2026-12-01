@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.talaia.dnsd</string>
+    <string>com.favaritx.dnsd</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/usr/local/libexec/talaia/talaia-dnsd</string>
+        <string>/usr/local/libexec/favaritx/favaritx-dnsd</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -20,8 +20,8 @@
     <key>ProcessType</key>
     <string>Background</string>
     <key>StandardOutPath</key>
-    <string>/var/log/com.talaia.dnsd.log</string>
+    <string>/var/log/com.favaritx.dnsd.log</string>
     <key>StandardErrorPath</key>
-    <string>/var/log/com.talaia.dnsd.log</string>
+    <string>/var/log/com.favaritx.dnsd.log</string>
 </dict>
 </plist>

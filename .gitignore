@@ -9,6 +9,8 @@ dist/
 
 # dades locals / secrets
 devhome/
+.taques/
+.tmp/
 **/api-token
 *.log
 .DS_Store

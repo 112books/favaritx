@@ -1,0 +1,14 @@
+# compilació
+.build/
+.swiftpm/
+Package.resolved
+
+# artefactes
+dist/
+*.dSYM
+
+# dades locals / secrets
+devhome/
+**/api-token
+*.log
+.DS_Store

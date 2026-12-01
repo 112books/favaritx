@@ -1,0 +1,101 @@
+import Foundation
+import Network
+import FavaritxCore
+
+/// DNS listener on both UDP (the normal case) and TCP (truncated/fallback).
+final class DNSServer {
+    private let resolver: Resolver
+    private let queue = DispatchQueue(label: "favaritx.dns", qos: .userInitiated, attributes: .concurrent)
+    private var udp: NWListener?
+    private var tcp: NWListener?
+
+    init(resolver: Resolver) { self.resolver = resolver }
+
+    func start(port: UInt16) throws {
+        let p = NWEndpoint.Port(rawValue: port)!
+
+        let uParams = NWParameters.udp
+        uParams.allowLocalEndpointReuse = true
+        let u = try NWListener(using: uParams, on: p)
+        u.newConnectionHandler = { [weak self] conn in
+            guard let self else { conn.cancel(); return }
+            conn.start(queue: self.queue)
+            self.receiveUDP(conn)
+        }
+        u.stateUpdateHandler = { state in
+            switch state {
+            case .ready: Log.shared.info("DNS/UDP escoltant al port \(port)")
+            case .failed(let e):
+                Log.shared.error("DNS/UDP ha fallat: \(e)")
+                exit(1)
+            default: break
+            }
+        }
+        u.start(queue: queue)
+        self.udp = u
+
+        let tParams = NWParameters.tcp
+        tParams.allowLocalEndpointReuse = true
+        let t = try NWListener(using: tParams, on: p)
+        t.newConnectionHandler = { [weak self] conn in
+            guard let self else { conn.cancel(); return }
+            conn.start(queue: self.queue)
+            self.receiveTCP(conn, buffer: Data())
+        }
+        t.stateUpdateHandler = { state in
+            if case .failed(let e) = state { Log.shared.error("DNS/TCP ha fallat: \(e)") }
+        }
+        t.start(queue: queue)
+        self.tcp = t
+    }
+
+    // MARK: UDP
+
+    private func receiveUDP(_ conn: NWConnection) {
+        conn.receiveMessage { [weak self] data, _, _, error in
+            guard let self else { return }
+            if let data, !data.isEmpty {
+                let bytes = [UInt8](data)
+                let client = conn.endpoint.debugDescription
+                Task {
+                    if let resp = await self.resolver.handle(query: bytes, client: client) {
+                        conn.send(content: Data(resp), completion: .contentProcessed { _ in })
+                    }
+                }
+            }
+            if error == nil { self.receiveUDP(conn) }
+        }
+    }
+
+    // MARK: TCP (2-byte length prefix, RFC 1035 4.2.2)
+
+    private func receiveTCP(_ conn: NWConnection, buffer: Data) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65535) { [weak self] data, _, isComplete, error in
+            guard let self else { return }
+            var buf = buffer
+            if let data { buf.append(data) }
+
+            while buf.count >= 2 {
+                let len = Int(buf[0]) << 8 | Int(buf[1])
+                guard len > 0, buf.count >= len + 2 else { break }
+                let msg = [UInt8](buf[2..<(2 + len)])
+                buf.removeFirst(2 + len)
+                Task {
+                    if let resp = await self.resolver.handle(query: msg, client: conn.endpoint.debugDescription) {
+                        var out = Data()
+                        out.append(UInt8((resp.count >> 8) & 0xFF))
+                        out.append(UInt8(resp.count & 0xFF))
+                        out.append(contentsOf: resp)
+                        conn.send(content: out, completion: .contentProcessed { _ in })
+                    }
+                }
+            }
+
+            if error != nil || isComplete {
+                conn.cancel()
+                return
+            }
+            self.receiveTCP(conn, buffer: buf)
+        }
+    }
+}

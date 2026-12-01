@@ -1,0 +1,33 @@
+#!/bin/bash
+# Desinstal·la Favàritx. Cal root: sudo ./uninstall.sh [--purge]
+set -euo pipefail
+cd "$(dirname "$0")"
+
+CONF=/usr/local/etc/favaritx
+if [[ $EUID -ne 0 ]]; then echo "Cal root: sudo ./uninstall.sh"; exit 1; fi
+
+echo "==> Aturant el servei"
+launchctl bootout system/com.favaritx.dnsd 2>/dev/null || true
+rm -f /Library/LaunchDaemons/com.favaritx.dnsd.plist
+
+echo "==> Traient regles de pf"
+pfctl -a com.favaritx/rdr -F rules >/dev/null 2>&1 || true
+pfctl -a com.favaritx/filter -F rules >/dev/null 2>&1 || true
+python3 - <<'PY'
+p = "/etc/pf.conf"
+lines = [l for l in open(p).read().splitlines() if "com.favaritx" not in l]
+open(p, "w").write("\n".join(lines) + "\n")
+PY
+pfctl -f /etc/pf.conf >/dev/null 2>&1 || true
+
+echo "==> Esborrant binaris i app"
+rm -rf /usr/local/libexec/favaritx
+rm -rf "/Applications/Favàritx.app"
+
+if [[ "${1:-}" == "--purge" ]]; then
+    rm -rf "$CONF"
+    echo "    configuració esborrada"
+else
+    echo "    configuració conservada a $CONF (--purge per esborrar-la)"
+fi
+echo "Fet."

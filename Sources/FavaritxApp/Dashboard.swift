@@ -1,0 +1,134 @@
+import SwiftUI
+import AppKit
+import FavaritxCore
+
+struct Dashboard: View {
+    @ObservedObject var model: Model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            statsBar
+            Divider()
+            logList
+        }
+        .task { model.start() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            logoView
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Favàritx").font(.title2.weight(.semibold))
+                Text(model.statusText).font(.callout).foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            Toggle("Activa", isOn: Binding(
+                get: { model.enabled },
+                set: { v in Task { await model.setEnabled(v) } }
+            ))
+            .toggleStyle(.switch)
+            .disabled(!model.reachable || model.busy)
+        }
+        .padding(20)
+    }
+
+    @ViewBuilder private var logoView: some View {
+        if let logo = NSImage(named: "logo") {
+            Image(nsImage: logo)
+                .resizable()
+                .scaledToFit()
+                .frame(height: 40)
+                .opacity(model.reachable && model.enabled ? 1.0 : 0.45)
+        } else {
+            Image(systemName: model.menuIcon)
+                .font(.system(size: 34, weight: .light))
+                .foregroundStyle(model.enabled ? .green : .secondary)
+        }
+    }
+
+    private var statsBar: some View {
+        HStack(spacing: 24) {
+            stat("Bloquejats", "\(model.blocked)", .red)
+            stat("Resolts", "\(model.forwarded)", .blue)
+            stat("Memòria cau", "\(model.cached)", .secondary)
+            stat("Dominis a la llista", "\(model.rules)", .primary)
+            Spacer()
+            if !model.pfHooked {
+                Label("pf.conf sense enganxar", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+                    .help("Executa install.sh perquè la redirecció DNS sigui efectiva")
+            }
+            if let e = model.lastError {
+                Label(e, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange).lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+
+    private func stat(_ title: String, _ value: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value).font(.system(.title3, design: .monospaced).weight(.semibold))
+                .foregroundStyle(color)
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    private var logList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Activitat DNS").font(.headline)
+                Spacer()
+                Toggle("Només bloquejats", isOn: Binding(
+                    get: { model.filterBlockedOnly },
+                    set: { v in model.filterBlockedOnly = v; Task { await model.refresh() } }
+                ))
+                .toggleStyle(.checkbox)
+                Button {
+                    Task { await model.refresh() }
+                } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.borderless)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+
+            if !model.reachable {
+                VStack(spacing: 10) {
+                    Text("El motor de Favàritx no respon.").font(.headline)
+                    Text("Arrenca'l amb:  sudo favaritx-dnsd    o bé:  sudo launchctl kickstart -k system/com.favaritx.dnsd")
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .foregroundStyle(.secondary)
+            } else {
+                List(model.entries) { e in
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(e.outcome == "blocked" ? Color.red :
+                                  e.outcome == "cached" ? Color.secondary : Color.blue)
+                            .frame(width: 7, height: 7)
+                        Text(e.domain).font(.system(.callout, design: .monospaced))
+                        Text(e.qtype).font(.caption2).foregroundStyle(.secondary)
+                            .frame(width: 44, alignment: .leading)
+                        Spacer()
+                        Text(e.at, style: .time).font(.caption).foregroundStyle(.secondary)
+                        if e.outcome == "blocked" {
+                            Button("Permetre") { Task { await model.allow(e.domain) } }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
+                        }
+                    }
+                    .padding(.vertical, 1)
+                }
+                .listStyle(.inset)
+            }
+        }
+    }
+}

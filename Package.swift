@@ -14,5 +14,7 @@ let package = Package(
                           swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "FavaritxApp", dependencies: ["FavaritxCore"],
                           swiftSettings: [.swiftLanguageMode(.v5)]),
+        .testTarget(name: "FavaritxCoreTests", dependencies: ["FavaritxCore"],
+                    swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

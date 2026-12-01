@@ -2,7 +2,6 @@
 # Construeix el dimoni i el paquet Favàritx.app (signatura ad-hoc, sense Xcode).
 set -euo pipefail
 cd "$(dirname "$0")"
-ROOT="$(cd .. && pwd)"
 
 export TMPDIR="$PWD/.build/tmp"
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/modulecache"
@@ -12,7 +11,14 @@ mkdir -p "$TMPDIR" "$CLANG_MODULE_CACHE_PATH" dist dist/icon
 FILTER='not accessible|not writable|not found|^warning:|note:|^$|^\s*\||^\s*\^|^\[|^ *[0-9]+ *\|'
 
 echo "==> Compilant (release)…"
-swift build -c release --disable-sandbox --scratch-path .build 2>&1 | grep -vE "$FILTER" || true
+set +o pipefail
+swift build -c release --disable-sandbox --scratch-path .build 2>&1 | grep -vE "$FILTER"
+STATUS=${PIPESTATUS[0]}
+set -o pipefail
+if [[ $STATUS -ne 0 ]]; then
+    echo "ERROR: la compilació ha fallat (codi $STATUS). Torna-ho a provar amb: swift build -c release"
+    exit 1
+fi
 
 BIN="$(swift build -c release --disable-sandbox --scratch-path .build --show-bin-path 2>/dev/null | tail -1)"
 echo "    binaris a ${BIN}"

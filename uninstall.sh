@@ -26,6 +26,11 @@ lines = [l for l in open(p).read().splitlines() if "com.favaritx" not in l]
 open(p, "w").write("\n".join(lines) + "\n")
 PY
 pfctl -f /etc/pf.conf >/dev/null 2>&1 || true
+if [[ "$(cat "$CONF/pf-was-enabled" 2>/dev/null)" == "no" ]]; then
+    pfctl -d >/dev/null 2>&1 || true
+    echo "    pf desactivat (estava així abans d'instal·lar)"
+fi
+rm -f "$CONF/pf-was-enabled"
 
 echo "==> Esborrant binaris i app"
 rm -rf /usr/local/libexec/favaritx

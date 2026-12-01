@@ -83,14 +83,26 @@ public enum DNSConfig {
         return services.allSatisfy { servers(for: $0).first == localServer }
     }
 
+    /// Torna als servidors originals. Els serveis que no surten a la còpia
+    /// (o si no n'hi ha) es netegen de 127.0.0.1 perquè mai quedin
+    /// apuntant a un proxy aturat.
+    @discardableResult
     public static func restore(_ paths: FavaritxPaths) -> Int {
-        guard let b = loadBackup(paths) else { return 0 }
-        let active = Set(activeServices())
         var n = 0
-        for (service, original) in b.servers where active.contains(service) {
-            if setServers(original.filter { $0 != localServer }, for: service) { n += 1 }
+        var done: Set<String> = []
+        if let b = loadBackup(paths) {
+            let active = Set(activeServices())
+            for (service, original) in b.servers where active.contains(service) {
+                if setServers(original.filter { $0 != localServer }, for: service) { n += 1 }
+                done.insert(service)
+            }
+            try? FileManager.default.removeItem(at: backupPath(paths))
         }
-        if n > 0 { try? FileManager.default.removeItem(at: backupPath(paths)) }
+        for s in activeServices() where !done.contains(s) {
+            let cur = servers(for: s)
+            guard cur.contains(localServer) else { continue }
+            if setServers(cur.filter { $0 != localServer }, for: s) { n += 1 }
+        }
         return n
     }
 }

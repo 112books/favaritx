@@ -99,6 +99,10 @@ launchctl kickstart -k system/com.favaritx.dnsd 2>/dev/null || true
 sleep 10
 
 echo "==> 5/6 Activant pf"
+# recordem si pf ja estava actiu, perquè uninstall.sh el deixi com l'ha trobat
+if [[ ! -f "$CONF/pf-was-enabled" ]]; then
+    if pfctl -s info 2>/dev/null | grep -q "Status: Enabled"; then echo yes; else echo no; fi > "$CONF/pf-was-enabled"
+fi
 pfctl -f "$PF_CONF" >/dev/null 2>&1 || true
 pfctl -e >/dev/null 2>&1 || true
 

@@ -56,8 +56,9 @@ public enum PF {
     public static func rulesFilter(settings: Settings) -> String {
         var lines = ["# Favaritx - regles de filtratge. No editar a ma."]
         if settings.blockDoT {
-            lines.append("block drop out quick inet proto tcp from any to any port 853")
-            lines.append("block drop out quick inet proto udp from any to any port 853")
+            // sense "inet": cobreix IPv4 i IPv6
+            lines.append("block drop out quick proto tcp from any to any port 853")
+            lines.append("block drop out quick proto udp from any to any port 853")
         }
         return lines.joined(separator: "\n") + "\n"
     }

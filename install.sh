@@ -18,6 +18,9 @@ if [[ ! -d "dist/Favàritx.app" || ! -x "dist/favaritx-dnsd" ]]; then
     exit 1
 fi
 
+TMPD=$(mktemp -d)
+trap 'rm -rf "$TMPD"' EXIT
+
 echo "==> 1/6 Binaris"
 mkdir -p "$PREFIX" "$CONF/lists"
 install -m 755 dist/favaritx-dnsd "$PREFIX/favaritx-dnsd"
@@ -63,11 +66,11 @@ open(path, "w").write("\n".join(out) + "\n")
 PY
 
 echo -n "    validant sintaxi"
-if pfctl -n -f "$PF_CONF" >/tmp/fav.pfcheck 2>&1; then
+if pfctl -n -f "$PF_CONF" >"$TMPD/pfcheck" 2>&1; then
     echo " -> OK"
 else
     echo " -> ERROR"
-    grep -vi "use of -f option\|see /etc\|present in the main" /tmp/fav.pfcheck || true
+    grep -vi "use of -f option\|see /etc\|present in the main" "$TMPD/pfcheck" || true
     cp "$PF_CONF.favaritx.bak" "$PF_CONF"
     echo "    pf.conf restaurat; no s'ha canviat res del sistema."
     exit 1
@@ -82,8 +85,8 @@ launchctl bootout system/com.favaritx.dnsd 2>/dev/null || true
 sleep 1
 BOOTED=1
 for i in 1 2 3; do
-    if launchctl bootstrap system "$LA" 2>/tmp/fav.boot.err; then BOOTED=0; break; fi
-    echo "    intent $i de càrrega ha fallat: $(cat /tmp/fav.boot.err)"
+    if launchctl bootstrap system "$LA" 2>"$TMPD/boot.err"; then BOOTED=0; break; fi
+    echo "    intent $i de càrrega ha fallat: $(cat "$TMPD/boot.err")"
     sleep 2
 done
 if [[ $BOOTED -ne 0 ]]; then

@@ -8,6 +8,7 @@ var portOverride: UInt16?
 var apiOverride: UInt16?
 var devMode = false
 var dumpRules = ""
+var restoreDNS = false
 
 var it = CommandLine.arguments.dropFirst().makeIterator()
 while let a = it.next() {
@@ -18,6 +19,7 @@ while let a = it.next() {
     case "--dev":         devMode = true
     case "--dump-rules":  dumpRules = "filter"
     case "--dump-rdr":    dumpRules = "rdr"
+    case "--restore-dns": restoreDNS = true
     case "--help", "-h":
         print("""
         favaritx-dnsd — Favàritx, proxy DNS xifrat + filtres de privacitat per a macOS
@@ -26,6 +28,7 @@ while let a = it.next() {
           --port N        port DNS (per defecte 53; cal root per sota de 1024)
           --api-port N    port de l'API local (per defecte 8471)
           --dev           mode desenvolupament: no toca pf, porta 5399 per defecte
+          --restore-dns   torna els servidors DNS del sistema als originals i surt
         """)
         exit(0)
     default:
@@ -35,6 +38,21 @@ while let a = it.next() {
 }
 
 if let h = homeArg { setenv("FAVARITX_HOME", h, 1) }
+
+if restoreDNS {
+    let p = FavaritxPaths.current
+    var n = DNSConfig.restore(p)
+    if n == 0 {
+        // sense còpia: com a mínim treiem 127.0.0.1 perquè el sistema no quedi sense DNS
+        for s in DNSConfig.activeServices() {
+            let cur = DNSConfig.servers(for: s)
+            guard cur.contains(DNSConfig.localServer) else { continue }
+            if DNSConfig.setServers(cur.filter { $0 != DNSConfig.localServer }, for: s) { n += 1 }
+        }
+    }
+    print("DNS restaurat a \(n) serveis")
+    exit(0)
+}
 
 if !dumpRules.isEmpty {
     let p = FavaritxPaths.current

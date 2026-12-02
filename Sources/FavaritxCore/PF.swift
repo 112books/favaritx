@@ -82,6 +82,10 @@ public enum PF {
     /// Els utun que macOS crea per als seus serveis (iCloud, Handoff...) estan
     /// aixecats sempre pero nomes porten enllac local, aixi que no compten:
     /// si ho fessin, el mode estricte no s'armaria mai i no es desarmaria mai.
+    ///
+    /// Atencio: aixo diu si hi ha tunels, no si hi ha VPN. Private Relay tambe
+    /// es un utun. Per decidir si el mode estricte es pot desarmar mana
+    /// connectedVPNServices().
     public static func vpnInterfaces() -> [String] {
         interfaceNames(family: nil, ignoreLinkLocal: true).filter { name in
             tunnelPatternsWithoutStar.contains { name.hasPrefix($0) }
@@ -90,6 +94,16 @@ public enum PF {
 
     private static var tunnelPatternsWithoutStar: [String] {
         tunnelPatterns.map { String($0.dropLast()) }
+    }
+
+    /// Serveis VPN connectats segons el sistema (scutil --nc list).
+    ///
+    /// nil = no ho hem pogut consultar. Buit = cap VPN connectada, encara que
+    /// hi hagi tunels aixecats (Private Relay, Handoff...).
+    public static func connectedVPNServices() -> [String]? {
+        let r = run("/usr/sbin/scutil", ["--nc", "list"])
+        guard r.ok, r.output.contains("network connection services") else { return nil }
+        return VPNService.connected(from: r.output)
     }
 
     // MARK: - regles

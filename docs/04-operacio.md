@@ -38,7 +38,13 @@ Dues causes conegudes, totes dues amb xarxa de seguretat:
 | Causa | Com es veu | Què fa el sistema sol |
 |---|---|---|
 | bucle del DoH (el proxy no sap resoldre el seu propi servidor) | el motor respon a `dig @127.0.0.1` però el sistema no resol res | `install.sh` desfà el DNS i atura el servei; el vigilant posa la reserva als 3 min |
-| mode estricte sense VPN | `killSwitch: true` i cap túnel | es desarma al minut d'arrencar o als 5 min |
+| mode estricte sense VPN | `killSwitch: true` i cap servei VPN connectat | es desarma a l'arrencar o als 5 min |
+
+> **Què compta com a VPN.** No els túnels: `scutil --nc list`. iCloud Private Relay
+també aixeca un `utun`, i si comptés, el mode estricte no es desarmaria mai i el que
+quedaria permès seria el túnel d'Apple. Si penges d'una VPN que no surt a
+`scutil --nc list` (una que aixequi el túnel a mà), el mode estricte es desarmarà sol
+al cap de 5 minuts: és el preu de no confondre Private Relay amb una VPN.
 
 Emergència, en aquest ordre:
 

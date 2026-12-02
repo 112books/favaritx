@@ -143,12 +143,21 @@ final class Controller: @unchecked Sendable {
     private func bootKillSwitchCheck() {
         let s = snapshot()
         guard s.enabled, s.killSwitch else { return }
-        let vpn = PF.vpnInterfaces()
-        if vpn.isEmpty {
-            disarmKillSwitch("arrencada sense cap VPN aixecada")
+        let tunnels = PF.vpnInterfaces()
+        let services = PF.connectedVPNServices()
+        if VPNPolicy.vpnUp(services: services, tunnels: tunnels) {
+            Log.shared.info("mode estricte armat (\(vpnDescription(services: services, tunnels: tunnels)))")
         } else {
-            Log.shared.info("mode estricte armat (VPN: \(vpn.joined(separator: ", ")))")
+            disarmKillSwitch("arrencada sense cap VPN connectada")
         }
+    }
+
+    /// Com es diu el que tenim, per al registre: el nom del servei si en sabem
+    /// i, si no, els tunels que hi ha.
+    private func vpnDescription(services: [String]?, tunnels: [String]) -> String {
+        if let services, !services.isEmpty { return "VPN: \(services.joined(separator: ", "))" }
+        if !tunnels.isEmpty { return "tunels \(tunnels.joined(separator: ", ")) (cap servei VPN connectat)" }
+        return "cap VPN"
     }
 
     private func checkKillSwitch(_ s: Settings) {
@@ -165,9 +174,12 @@ final class Controller: @unchecked Sendable {
             return
         }
 
-        // 2. sense túnel: comptem quants minuts fa que dura
-        let vpn = PF.vpnInterfaces()
-        if vpn.isEmpty {
+        // 2. sense VPN: comptem quants minuts fa que dura. Private Relay és un
+        //    utun però no és una VPN; si comptés, el mode estricte no es
+        //    desarmaria mai i quedaria permès el túnel d'Apple.
+        let tunnels = PF.vpnInterfaces()
+        let services = PF.connectedVPNServices()
+        if !VPNPolicy.vpnUp(services: services, tunnels: tunnels) {
             let now = Date()
             if let since = noTunnelSince {
                 if now.timeIntervalSince(since) >= Controller.killSwitchGrace {
@@ -182,7 +194,7 @@ final class Controller: @unchecked Sendable {
             }
         } else if noTunnelSince != nil {
             noTunnelSince = nil
-            Log.shared.info("VPN detectada: \(vpn.joined(separator: ", "))")
+            Log.shared.info("VPN detectada: \(vpnDescription(services: services, tunnels: tunnels))")
         }
 
         // 3. refresquem les regles només si ha canviat alguna cosa que hi
@@ -384,6 +396,7 @@ final class Controller: @unchecked Sendable {
                 "lastError": lastError as Any? ?? NSNull(),
                 "killSwitch": s.killSwitch,
                 "vpn": PF.vpnInterfaces(),
+                "vpnServices": PF.connectedVPNServices() ?? [],
                 "killSwitchAllow": s.killSwitchAllow,
                 "activeProfile": s.activeProfile as Any? ?? NSNull(),
                 "blockedEndpoints": s.blockedEndpoints.count,

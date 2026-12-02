@@ -394,3 +394,34 @@ import Testing
         #expect(DNSConfig.serversToSet(current: [], original: [], keepFallback: false) == ["127.0.0.1"])
     }
 }
+
+@Suite struct VPNServiceTests {
+    /// Format real de `scutil --nc list` (camps separats per tabuladors).
+    let list = """
+    Available network connection services in the current set (*=enabled):
+    * (Connected)    	5C9E0B1A-1111-2222-3333-444455556666	Oficina	[VPN:IKEv2]
+      (Disconnected) 	5C9E0B1A-1111-2222-3333-444455556667	Casa	[VPN:IKEv2]
+    * (Connected)    	5C9E0B1A-1111-2222-3333-444455556668	La meva VPN	[PPP:L2TP]
+    """
+
+    @Test func parsesConnectedServices() {
+        #expect(VPNService.connected(from: list) == ["Oficina", "La meva VPN"])
+    }
+
+    @Test func noServices() {
+        let header = "Available network connection services in the current set (*=enabled):"
+        #expect(VPNService.connected(from: header).isEmpty)
+        #expect(VPNService.connected(from: "").isEmpty)
+    }
+
+    /// El cas que ens va mossegar: Private Relay aixeca un utun, però no és una
+    /// VPN de l'usuari. Si comptés com a tal, el mode estricte no es desarmaria
+    /// mai i el que quedaria permès seria el túnel d'Apple.
+    @Test func privateRelayIsNotAVPN() {
+        #expect(!VPNPolicy.vpnUp(services: [], tunnels: ["utun3"]))
+        #expect(VPNPolicy.vpnUp(services: ["Oficina"], tunnels: ["utun4"]))
+        // si no ho hem pogut consultar, val el senyal antic dels túnels
+        #expect(VPNPolicy.vpnUp(services: nil, tunnels: ["utun3"]))
+        #expect(!VPNPolicy.vpnUp(services: nil, tunnels: []))
+    }
+}

@@ -13,6 +13,24 @@ Tot viu a `/usr/local/etc/favaritx/`:
 | `api-token` | token de l'API (0640 root:staff) |
 | `favaritx.log` | registre (rotació als 5 MB) |
 
+## Canviar paràmetres sense editar JSON
+
+Editar `settings.json` a mà és fàcil de fer malbé: un `heredoc` engantxat al
+terminal es trenca per la meitat i el JSON queda a mitges. Per això hi ha una
+ordre curta, que a més reinicia el servei i et deixa veure el DNS de cada servei:
+
+```bash
+sudo ./install.sh --set dnsFallback=false
+sudo ./install.sh --set upstream=mullvad killSwitch=true
+sudo ./install.sh --set killSwitchAllow=203.0.113.5:51820,2001:db8::1
+```
+
+Claus acceptades: `dnsFallback`, `blockDoT`, `killSwitch`, `enabled`, `stealDNS`,
+`redirectDNS`, `upstream`, `customDoH` i `killSwitchAllow`. Els valors es validen
+abans de desar: `customDoH` ha de ser `https`, `upstream` ha d'existir, i cada
+excepció del mode estricte ha de ser una adreça de veritat. Si alguna cosa no
+valida, respon amb un codi de sortida 2 i no desa res.
+
 ## settings.json
 
 ```json

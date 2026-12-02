@@ -51,4 +51,23 @@ public enum RunningApps {
         }
         return found
     }
+
+    /// UID propietari d'un pid; nil si no existeix o no el podem consultar.
+    public static func ownerUID(of pid: Int32) -> uid_t? {
+        guard pid > 0 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        let n = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size)
+        guard n == size else { return nil }
+        return info.pbi_uid
+    }
+
+    /// UID de l'usuari amb la sessió gràfica: /dev/console és seu.
+    /// Sense sessió (només SSH) no hi ha panell, així que no val la pena
+    /// endevinar-lo: es retorna nil i qui cridi decideix.
+    public static func consoleUID() -> uid_t? {
+        let out = PF.run("/usr/bin/stat", ["-f", "%u", "/dev/console"]).output
+        guard let n = Int(out.trimmingCharacters(in: .whitespacesAndNewlines)), n > 0 else { return nil }
+        return uid_t(n)
+    }
 }

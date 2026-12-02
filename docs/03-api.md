@@ -47,11 +47,16 @@ Sense token la resposta és `401`.
 | Ruta | Cos | Efecte |
 |---|---|---|
 | `GET /api/connections?all=1&force=1` | – | connexions TCP amb procés i IP remota |
-| `POST /api/block` | `{"ip": "203.0.113.10"}` | afegeix a `favaritx_blocked` |
+| `POST /api/block` | `{"ip": "203.0.113.10"}` | afegeix a `favaritx_blocked`; una adreça (o CIDR) no vàlida respon `400` |
 | `POST /api/unblock` | `{"ip": "203.0.113.10"}` | la treu |
 | `POST /api/kill` | `{"pid": 1234}` | `SIGTERM` al procés |
 
 `all=0` (per defecte) amaga les connexions a loopback.
+
+`/api/kill` només accepta processos de l'**usuari de la sessió gràfica**: el dimoni
+corre com a root i el token és llegible pel grup `staff`, així que qualsevol altra
+cosa seria un `kill` d'arrel a l'abast de tothom. Un objectiu de root, d'un altre
+usuari o inexistent respon `403`.
 
 ## Perfils
 

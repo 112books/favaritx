@@ -5,6 +5,16 @@ Versionat semàntic.
 
 ## [No publicat]
 
+### Seguretat
+- `POST /api/kill` només pot matar processos de l'usuari de la sessió gràfica.
+  El dimoni corre com a root i el token de l'API és llegible pel grup `staff` —
+  o sigui, per qualsevol usuari del Mac: era un `kill` d'arrel a l'abast de tothom.
+  Ara la comprovació és per uid del procés (`KillPolicy`) i respon `403` si no
+  coincideix.
+- `POST /api/block` i la taula `favaritx_blocked` validen les adreces amb
+  `inet_pton` abans d'escriure-les. Abans, una cadena qualsevol acabava dins el
+  fitxer que llegeix `pfctl`.
+
 ### Corregit
 - **El bloqueig total en instal·lar no era el kill switch: era un bucle de DNS.**
   Amb el resolutor del sistema apuntant només a `127.0.0.1`, el client DoH havia de

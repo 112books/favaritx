@@ -390,7 +390,12 @@ final class Controller: @unchecked Sendable {
 
         case ("POST", "/api/block"):
             let o = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
-            guard let ip = o?["ip"] as? String, !ip.isEmpty else { return (400, ["error": "falta ip"]) }
+            guard let raw = o?["ip"] as? String, !raw.isEmpty else { return (400, ["error": "falta ip"]) }
+            // La IP acaba dins un fitxer que llegeix pfctl: ha de ser una
+            // adreca de veritat, no una cadena que hi assembli.
+            guard let ip = PF.validBlocked([raw]).first else {
+                return (400, ["error": "adreca no valida: \(raw)"])
+            }
             lock.lock()
             if !settings.blockedEndpoints.contains(ip) { settings.blockedEndpoints.append(ip) }
             let s = settings
@@ -416,6 +421,17 @@ final class Controller: @unchecked Sendable {
             guard let n = o?["pid"] as? Int, n > 1 else { return (400, ["error": "falta pid"]) }
             let pid = Int32(n)
             guard pid != getpid() else { return (400, ["error": "no em matis"]) }
+            // El token de l'API és llegible per qualsevol usuari del grup staff
+            // i el dimoni corre com a root: sense aquesta comprovació això era
+            // un kill d'arrel a l'abast de tothom. Només l'usuari de la sessió.
+            let session = RunningApps.consoleUID()
+            let owner = RunningApps.ownerUID(of: pid)
+            guard let session, KillPolicy.mayKill(pid: pid, consoleUID: session, ownerUID: owner) else {
+                let uidText = owner.map { String($0) } ?? "?"
+                let sessionText = session.map { String($0) } ?? "?"
+                Log.shared.warn("tancament denegat del proces \(pid) (uid \(uidText), sessio \(sessionText))")
+                return (403, ["error": "aquest proces no es de l'usuari de la sessio"])
+            }
             let ok = kill(pid, SIGTERM) == 0
             Log.shared.info("tancament del proces \(pid): \(ok ? "fet" : "error")")
             return (200, ["ok": ok])

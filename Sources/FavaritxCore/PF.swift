@@ -238,13 +238,28 @@ public enum PF {
 
     // MARK: - aplicacio
 
+    /// Adreces que poden entrar a la taula de pf, en l'ordre donat i sense
+    /// duplicats. `pfctl -T replace -f` llegeix un fitxer de text: si hi entra
+    /// una línia que no és cap adreça, la taula queda mal formada i el bloqueig
+    /// dels endpoints deixa de funcionar sense que res ho digui.
+    public static func validBlocked(_ ips: [String]) -> [String] {
+        var out: [String] = []
+        for raw in ips {
+            let s = raw.trimmingCharacters(in: .whitespaces)
+            guard isValidIP(s), !out.contains(s) else { continue }
+            out.append(s)
+        }
+        return out
+    }
+
     /// Substitueix el contingut de la taula d'endpoints bloquejats.
     @discardableResult
     public static func setBlocked(_ ips: [String], paths: FavaritxPaths) -> Result {
         guard isRoot else { return Result(ok: false, output: "cal root") }
         let file = paths.home.appendingPathComponent("blocked.txt")
-        let clean = ips.filter { !$0.isEmpty && $0.rangeOfCharacter(from: CharacterSet(charactersIn: "0123456789abcdefABCDEF.:") ) != nil }
-        try? (clean.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)
+        let clean = validBlocked(ips)
+        let text = clean.isEmpty ? "" : clean.joined(separator: "\n") + "\n"
+        try? text.write(to: file, atomically: true, encoding: .utf8)
         let r = run("/sbin/pfctl", ["-a", anchorFilter, "-t", "favaritx_blocked", "-T", "replace", "-f", file.path])
         return r
     }

@@ -16,6 +16,22 @@ Versionat semàntic.
   fitxer que llegeix `pfctl`.
 
 ### Corregit
+- **Un perfil de xarxa es quedava aplicat per sempre.** Quan l'SSID no coincidia
+  amb cap perfil, el vigilant feia `return` i deixava el perfil anterior posat:
+  canviar d'una wifi amb kill switch a una altra d'on no en tocava deixava el mode
+  estricte engegat. Ara es desa la configuració prèvia (`profileBase`) i es recupera
+  quan la xarxa no té perfil.
+- L'SSID es busca a totes les interfícies `en*`, no només a `en0` (hi ha Macs amb
+  el wifi a `en1`, i amb cable i wifi alhora `en0` pot ser el cable).
+- El vigilant ja no recarrega els anchors de pf cada 60 segons: només quan canvien
+  les interfícies físiques o els túnels. Eren 1.440 càrregues al dia per res.
+- `DoHClient.lastError` s'escriu sota el mateix `lock` que la resta. S'escrivia des
+  de consultes concurrents i es llegia des del vigilant de salut.
+- `dnsLocal` de l'API (`DNSConfig.isPointingToLocal`) deia `false` amb la reserva
+  encesa. Ara vol dir el que ha de vol dir: que `127.0.0.1` és el primer servidor.
+- Amb `dnsFallback` la reserva no existia de debò: si una instal·lació anterior
+  havia tret els servidors originals, no es tornaven a posar mai. Ara es recuperen
+  de la còpia i el comentari de `DNSConfig` diu la veritat del que fa.
 - **El bloqueig total en instal·lar no era el kill switch: era un bucle de DNS.**
   Amb el resolutor del sistema apuntant només a `127.0.0.1`, el client DoH havia de
   resoldre `dns.quad9.net`… preguntant-nos-ho a nosaltres mateixos, que per contestar

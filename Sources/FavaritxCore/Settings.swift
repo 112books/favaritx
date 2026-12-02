@@ -1,6 +1,21 @@
 import Foundation
 
-public struct Profiles: Codable, Sendable {}
+/// Els quatre camps que un perfil sobreescriu, tal com estaven abans d'aplicar
+/// el primer perfil. Serveixen per poder tornar enrere quan la xarxa no en té
+/// cap: si no, un perfil amb kill switch es quedava posat en canviar de wifi.
+public struct ProfileBase: Codable, Sendable, Equatable {
+    public var upstream: String
+    public var enabledLists: [String]
+    public var killSwitch: Bool
+    public var blockDoT: Bool
+
+    public init(upstream: String, enabledLists: [String], killSwitch: Bool, blockDoT: Bool) {
+        self.upstream = upstream
+        self.enabledLists = enabledLists
+        self.killSwitch = killSwitch
+        self.blockDoT = blockDoT
+    }
+}
 
 /// Un perfil de xarxa: què fem quan estem connectats a una xarxa concreta.
 public struct Profile: Codable, Sendable, Identifiable {
@@ -48,6 +63,8 @@ public struct Settings: Codable, Sendable {
     public var profiles: [Profile]
     public var activeProfile: String?
     public var autoProfiles: Bool
+    /// Valors previs al primer perfil aplicat; nil si no n'hi ha cap.
+    public var profileBase: ProfileBase?
 
     public init(enabled: Bool = true,
                 upstream: String = "quad9",
@@ -65,7 +82,8 @@ public struct Settings: Codable, Sendable {
                 blockedEndpoints: [String] = [],
                 profiles: [Profile] = [],
                 activeProfile: String? = nil,
-                autoProfiles: Bool = false) {
+                autoProfiles: Bool = false,
+                profileBase: ProfileBase? = nil) {
         self.enabled = enabled
         self.upstream = upstream
         self.customDoH = customDoH
@@ -83,6 +101,7 @@ public struct Settings: Codable, Sendable {
         self.profiles = profiles
         self.activeProfile = activeProfile
         self.autoProfiles = autoProfiles
+        self.profileBase = profileBase
     }
 
     /// Descodificació tolerant: un settings.json antic no ha de fer perdre
@@ -107,6 +126,7 @@ public struct Settings: Codable, Sendable {
         profiles = try c.decodeIfPresent([Profile].self, forKey: .profiles) ?? d.profiles
         activeProfile = try c.decodeIfPresent(String.self, forKey: .activeProfile)
         autoProfiles = try c.decodeIfPresent(Bool.self, forKey: .autoProfiles) ?? d.autoProfiles
+        profileBase = try c.decodeIfPresent(ProfileBase.self, forKey: .profileBase)
     }
 
     public static let presets: [String: String] = [
@@ -149,5 +169,40 @@ public struct Settings: Codable, Sendable {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(self).write(to: paths.settings, options: .atomic)
+    }
+}
+
+// MARK: - perfils
+
+extension Settings {
+    /// Aplica un perfil guardant els valors previs NOMÉS el primer cop: si dos
+    /// perfils s'encadenen, la base ha de continuar sent la de l'usuari i no la
+    /// del perfil anterior.
+    public mutating func applyProfile(_ p: Profile) {
+        if profileBase == nil {
+            profileBase = ProfileBase(upstream: upstream, enabledLists: enabledLists,
+                                      killSwitch: killSwitch, blockDoT: blockDoT)
+        }
+        upstream = p.upstream
+        enabledLists = p.enabledLists
+        killSwitch = p.killSwitch
+        blockDoT = p.blockDoT
+        activeProfile = p.name
+    }
+
+    /// Torna a la configuració que hi havia abans del primer perfil.
+    /// Retorna true si hi havia un perfil aplicat.
+    @discardableResult
+    public mutating func revertProfile() -> Bool {
+        let had = activeProfile != nil || profileBase != nil
+        if let base = profileBase {
+            upstream = base.upstream
+            enabledLists = base.enabledLists
+            killSwitch = base.killSwitch
+            blockDoT = base.blockDoT
+        }
+        profileBase = nil
+        activeProfile = nil
+        return had
     }
 }

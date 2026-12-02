@@ -307,3 +307,90 @@ import Testing
         #expect(PF.validBlocked(good + good) == good)   // sense duplicats
     }
 }
+
+@Suite struct ProfileRevertTests {
+    /// Un perfil que no tornava enrere deixava el kill switch posat en canviar
+    /// de wifi: el mode estricte es quedava a una xarxa on no tocava.
+    @Test func applyingAndRevertingRestoresTheOriginalSettings() {
+        var s = Settings()
+        s.upstream = "quad9"
+        s.killSwitch = false
+
+        let work = Profile(name: "feina", ssid: "Oficina", upstream: "mullvad",
+                           enabledLists: ["stevenblack"], killSwitch: true, blockDoT: false)
+        s.applyProfile(work)
+        #expect(s.upstream == "mullvad")
+        #expect(s.killSwitch)
+        #expect(!s.blockDoT)
+        #expect(s.activeProfile == "feina")
+        #expect(s.profileBase?.upstream == "quad9")
+
+        // un segon perfil no ha de sobreescriure la base de l'usuari
+        s.applyProfile(Profile(name: "casa", ssid: "Casa", upstream: "cloudflare"))
+        #expect(s.upstream == "cloudflare")
+        #expect(s.profileBase?.upstream == "quad9")
+
+        let reverted = s.revertProfile()   // mutating: no pot anar dins #expect
+        #expect(reverted)
+        #expect(s.upstream == "quad9")
+        #expect(!s.killSwitch)
+        #expect(s.blockDoT)
+        #expect(s.activeProfile == nil)
+        #expect(s.profileBase == nil)
+    }
+
+    @Test func revertingWithoutAProfileChangesNothing() {
+        var s = Settings()
+        s.upstream = "adguard"
+        let reverted = s.revertProfile()
+        #expect(!reverted)
+        #expect(s.upstream == "adguard")
+        #expect(s.activeProfile == nil)
+    }
+
+    /// Un settings.json antic no té profileBase i no ha de petar.
+    @Test func oldSettingsDecodeWithProfiles() throws {
+        let json = #"{"upstream":"quad9","activeProfile":"feina","profiles":[]}"#
+        let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+        #expect(s.activeProfile == "feina")
+        #expect(s.profileBase == nil)
+        #expect(s.autoProfiles == false)
+    }
+}
+
+@Suite struct WiFiTests {
+    @Test func parsesSsid() {
+        let out = """
+        SSID : Oficina
+            BSSID : 00:11:22:33:44:55
+        """
+        #expect(WiFi.ssid(fromSummary: out) == "Oficina")
+        // macOS amaga l'SSID sense permís de localització
+        #expect(WiFi.ssid(fromSummary: "SSID : <redacted>") == nil)
+        #expect(WiFi.ssid(fromSummary: "res a veure") == nil)
+    }
+}
+
+@Suite struct DNSServersTests {
+    @Test func proxyFirst() {
+        #expect(DNSConfig.pointsToLocal(["127.0.0.1"]))
+        #expect(DNSConfig.pointsToLocal(["127.0.0.1", "8.8.8.8"]))
+        #expect(!DNSConfig.pointsToLocal(["8.8.8.8", "127.0.0.1"]))
+        #expect(!DNSConfig.pointsToLocal([]))
+    }
+
+    @Test func serversToSet() {
+        // mode privat: només el proxy, cap servidor darrere
+        #expect(DNSConfig.serversToSet(current: ["8.8.8.8"], original: ["1.1.1.1"],
+                                       keepFallback: false) == ["127.0.0.1"])
+        // reserva: el proxy davant i els originals que ja hi eren
+        #expect(DNSConfig.serversToSet(current: ["127.0.0.1", "8.8.8.8"], original: [],
+                                       keepFallback: true) == ["127.0.0.1", "8.8.8.8"])
+        // reserva quan una instal·lació anterior havia tret els originals
+        #expect(DNSConfig.serversToSet(current: ["127.0.0.1"], original: ["8.8.8.8", "8.8.4.4"],
+                                       keepFallback: true) == ["127.0.0.1", "8.8.8.8", "8.8.4.4"])
+        // servei sense cap servidor
+        #expect(DNSConfig.serversToSet(current: [], original: [], keepFallback: true) == ["127.0.0.1"])
+        #expect(DNSConfig.serversToSet(current: [], original: [], keepFallback: false) == ["127.0.0.1"])
+    }
+}

@@ -63,25 +63,39 @@ public enum DNSConfig {
         return try? JSONDecoder().decode(Backup.self, from: data)
     }
 
-    /// Posa 127.0.0.1 al davant dels servidors de cada servei actiu.
-    /// Deixem els originals darrere com a reserva si el proxy cau.
-    /// Posa el proxy local com a unic resolutor (o amb els originals de reserva).
+    /// El proxy ha d'anar PRIMER. Si darrere hi ha els originals (reserva),
+    /// macOS només els faria servir si el proxy no contesta.
+    public static func pointsToLocal(_ servers: [String]) -> Bool {
+        servers.first == localServer
+    }
+
+    /// Quins servidors ha de tenir un servei.
     ///
-    /// Per defecte NO es deixa cap servidor darrere: si hi hagues un 8.8.8.8,
-    /// macOS el fa servir per fer el seu propi DNS xifrat i se salta el filtre.
+    /// - keepFallback cert: el proxy al davant i els originals darrere. Els
+    ///   originals són els que ja hi havia darrere; si no n'hi ha cap (una
+    ///   instal·lació anterior els va treure), es recuperen de la còpia.
+    /// - keepFallback fals: només el proxy. És el mode privat, i és el que
+    ///   evita que macOS faci servir un 8.8.8.8 de darrere per al seu propi
+    ///   DNS xifrat, saltant-se el filtre.
+    public static func serversToSet(current: [String], original: [String], keepFallback: Bool) -> [String] {
+        guard keepFallback else { return [localServer] }
+        let behind = current.filter { $0 != localServer }
+        let rest = behind.isEmpty ? original.filter { $0 != localServer } : behind
+        return [localServer] + rest
+    }
+
+    /// Posa 127.0.0.1 al davant dels servidors de cada servei actiu, amb els
+    /// originals darrere si `keepFallback`.
     @discardableResult
-    public static func enforce(keepFallback: Bool = false) -> Int {
+    public static func enforce(paths: FavaritxPaths, keepFallback: Bool = false) -> Int {
+        let backup = keepFallback ? loadBackup(paths) : nil
         var changed = 0
         for s in activeServices() {
             let cur = servers(for: s)
-            if keepFallback {
-                if cur.first == localServer { continue }
-                let rest = cur.filter { $0 != localServer }
-                if setServers([localServer] + rest, for: s) { changed += 1 }
-            } else {
-                if cur == [localServer] { continue }
-                if setServers([localServer], for: s) { changed += 1 }
-            }
+            let want = serversToSet(current: cur, original: backup?.servers[s] ?? [],
+                                    keepFallback: keepFallback)
+            guard cur != want else { continue }
+            if setServers(want, for: s) { changed += 1 }
         }
         return changed
     }
@@ -89,7 +103,7 @@ public enum DNSConfig {
     public static var isPointingToLocal: Bool {
         let services = activeServices()
         guard !services.isEmpty else { return false }
-        return services.allSatisfy { servers(for: $0) == [localServer] }
+        return services.allSatisfy { pointsToLocal(servers(for: $0)) }
     }
 
     /// Torna als servidors originals. Els serveis que no surten a la còpia

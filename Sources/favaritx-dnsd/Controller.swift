@@ -50,7 +50,7 @@ final class Controller: @unchecked Sendable {
                 // no, quan el sistema pregunti pel host del DoH ens ho preguntarà
                 // a nosaltres i no en sortirem mai.
                 resolver.doh.bootstrap()
-                let n = DNSConfig.enforce(keepFallback: settings.dnsFallback)
+                let n = DNSConfig.enforce(paths: paths, keepFallback: settings.dnsFallback)
                 Log.shared.info("DNS del sistema apuntat a 127.0.0.1 (\(n) serveis, reserva: \(settings.dnsFallback ? "sí" : "no"))")
                 startDNSWatchdog()
             }
@@ -85,11 +85,11 @@ final class Controller: @unchecked Sendable {
         let s = snapshot()
         guard PF.isRoot else { return }
         if s.enabled, s.stealDNS {
-            let n = DNSConfig.enforce(keepFallback: s.dnsFallback)
+            let n = DNSConfig.enforce(paths: paths, keepFallback: s.dnsFallback)
             if n > 0 { Log.shared.info("DNS reorganitzat a \(n) serveis") }
             checkDoHHealth(s)
         }
-        if s.enabled, s.autoProfiles, !s.profiles.isEmpty { autoSelectProfile() }
+        if s.enabled { autoSelectProfile() }
         checkKillSwitch(s)
     }
 
@@ -109,12 +109,12 @@ final class Controller: @unchecked Sendable {
             dohFailures += 1
             guard dohFailures >= Controller.dohFailOpenChecks, !s.dnsFallback else { return }
             dohFailures = 0
-            let n = DNSConfig.enforce(keepFallback: true)
+            let n = DNSConfig.enforce(paths: paths, keepFallback: true)
             Log.shared.warn("el DoH no respon (\(resolver.doh.lastError ?? "?")): poso els servidors originals de reserva (\(n) serveis)")
         } else if dohFailures > 0 {
             dohFailures = 0
             guard !s.dnsFallback else { return }
-            let n = DNSConfig.enforce(keepFallback: false)
+            let n = DNSConfig.enforce(paths: paths, keepFallback: false)
             Log.shared.info("DoH recuperat: trec la reserva (\(n) serveis)")
         }
     }
@@ -133,6 +133,8 @@ final class Controller: @unchecked Sendable {
     static let panicFile = "disable-killswitch"
 
     private var noTunnelSince: Date?
+    /// Darrera signatura d'interfícies amb què es van carregar les regles.
+    private var lastIfaceSignature = ""
 
     /// En arrencar, el mode estricte només es manté si hi ha una VPN aixecada.
     ///
@@ -183,10 +185,23 @@ final class Controller: @unchecked Sendable {
             Log.shared.info("VPN detectada: \(vpn.joined(separator: ", "))")
         }
 
-        // 3. refresquem les regles: interfícies noves i túnels que acaben d'aixecar-se
+        // 3. refresquem les regles només si ha canviat alguna cosa que hi
+        //    influeixi. Abans es recarregaven els dos anchors cada 60 segons:
+        //    1.440 escriptures atòmiques i càrregues de pf al dia per res.
+        let sig = ifaceSignature()
+        lock.lock(); let last = lastIfaceSignature; lock.unlock()
+        guard sig != last else { return }
+        lock.lock(); lastIfaceSignature = sig; lock.unlock()
         let cur = snapshot()
         let r = PF.apply(settings: cur, paths: paths, localPort: port)
         if !r.ok { lastError = r.output; Log.shared.warn("pf: \(r.output)") }
+    }
+
+    /// Interfícies que decideixen les regles (físiques i túnels). Si no canvia,
+    /// no hi ha res a tornar a carregar.
+    private func ifaceSignature() -> String {
+        PF.physicalInterfaces().joined(separator: ",")
+            + "|" + PF.vpnInterfaces().joined(separator: ",")
     }
 
     /// Desarma el mode estricte i ho deixa dit al registre i a settings.json.
@@ -202,37 +217,44 @@ final class Controller: @unchecked Sendable {
     }
 
     /// SSID de la wifi activa (nil si vas per cable).
+    ///
+    /// Mirem totes les interficies `en*` i no només `en0`: en diversos Macs el
+    /// wifi és `en1`, i amb cable i wifi alhora `en0` pot ser el cable.
     func currentSSID() -> String? {
-        let out = PF.run("/usr/sbin/ipconfig", ["getsummary", "en0"]).output
-        for line in out.split(separator: "\n") {
-            let t = line.trimmingCharacters(in: .whitespaces)
-            if t.hasPrefix("SSID :") {
-                let v = t.dropFirst(6).trimmingCharacters(in: .whitespaces)
-                if !v.isEmpty && v != "<redacted>" { return v }
-            }
+        for iface in WiFi.candidateInterfaces() {
+            let out = PF.run("/usr/sbin/ipconfig", ["getsummary", iface]).output
+            if let ssid = WiFi.ssid(fromSummary: out) { return ssid }
         }
         return nil
     }
 
+    /// Aplica el perfil de la xarxa on som, o torna a la configuració de sempre
+    /// si no n'hi ha cap.
+    ///
+    /// Abans, quan l'SSID no coincidia amb cap perfil es feia `return`: el
+    /// perfil anterior es quedava aplicat per sempre, i si duia el kill switch,
+    /// canviar de wifi et deixava el mode estricte posat en una xarxa on no
+    /// tocava.
     func autoSelectProfile() {
-        guard let ssid = currentSSID() else { return }
         let s = snapshot()
-        guard let match = s.profiles.first(where: { $0.ssid == ssid }) else { return }
-        guard s.activeProfile != match.name else { return }
-        Log.shared.info("xarxa \(ssid): aplico el perfil \(match.name)")
+        guard s.autoProfiles, !s.profiles.isEmpty else { return }
+        guard let ssid = currentSSID() else { return }
+
         var ns = s
-        apply(profile: match, to: &ns)
-        ns.activeProfile = match.name
+        if let match = s.profiles.first(where: { $0.ssid == ssid }) {
+            guard s.activeProfile != match.name else { return }
+            ns.applyProfile(match)
+            Log.shared.info("xarxa \(ssid): aplico el perfil \(match.name)")
+        } else if s.activeProfile != nil || s.profileBase != nil {
+            guard ns.revertProfile() else { return }
+            Log.shared.info("xarxa \(ssid): cap perfil, torno a la configuració de sempre")
+        } else {
+            return
+        }
+
         lock.lock(); settings = ns; lock.unlock()
         try? ns.save(paths)
         afterSettingsChange(ns)
-    }
-
-    func apply(profile p: Profile, to s: inout Settings) {
-        s.upstream = p.upstream
-        s.enabledLists = p.enabledLists
-        s.killSwitch = p.killSwitch
-        s.blockDoT = p.blockDoT
     }
 
     func afterSettingsChange(_ s: Settings) {
@@ -320,6 +342,9 @@ final class Controller: @unchecked Sendable {
         } else {
             _ = PF.flush()
         }
+        // acabem de carregar-les: el vigilant no les ha de tornar a carregar
+        let sig = ifaceSignature()
+        lock.lock(); lastIfaceSignature = sig; lock.unlock()
     }
 
     func shutdown() {
@@ -472,8 +497,7 @@ final class Controller: @unchecked Sendable {
             guard let prof = s.profiles.first(where: { $0.name == name }) else {
                 return (404, ["error": "perfil desconegut"])
             }
-            apply(profile: prof, to: &s)
-            s.activeProfile = prof.name
+            s.applyProfile(prof)
             lock.lock(); settings = s; lock.unlock()
             try? s.save(paths)
             afterSettingsChange(s)

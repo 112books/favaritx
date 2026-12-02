@@ -5,7 +5,19 @@ public final class DoHClient: @unchecked Sendable {
     private var endpoints: [URL]
     private let session: URLSession
     private let lock = NSLock()
-    public private(set) var lastError: String?
+    private var _lastError: String?
+
+    /// Últim error del DoH. S'escriu a cada consulta fallida i es llegeix des
+    /// del vigilant de salut, en paral·lel: va sota el mateix lock que la resta
+    /// (abans era una propietat mutable sense protecció).
+    public var lastError: String? {
+        lock.lock(); defer { lock.unlock() }
+        return _lastError
+    }
+
+    private func setLastError(_ value: String?) {
+        lock.lock(); _lastError = value; lock.unlock()
+    }
 
     /// Adreces dels servidors DoH coneguts. Serveixen de reserva quan no les
     /// podem resoldre pel sistema (per exemple si ja ens hi hem apuntat).
@@ -108,11 +120,11 @@ public final class DoHClient: @unchecked Sendable {
                     throw DoHError.badStatus((resp as? HTTPURLResponse)?.statusCode ?? -1)
                 }
                 guard data.count >= 12 else { throw DoHError.empty }
-                lastError = nil
+                setLastError(nil)
                 return [UInt8](data)
             } catch {
                 lastErr = error
-                lastError = "\(url.host ?? "?"): \(error.localizedDescription)"
+                setLastError("\(url.host ?? "?"): \(error.localizedDescription)")
             }
         }
         throw lastErr

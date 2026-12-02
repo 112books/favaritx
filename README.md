@@ -72,6 +72,10 @@ cd favaritx
 sudo ./install.sh   # dimoni + regles pf + app a /Applications
 ```
 
+Per actualitzar a la versió del repositori hi ha `./reinstall.sh`: passa les proves,
+compila i instal·la (una sola contrasenya). Per saber què hi ha instal·lat i si
+coincideix amb el repositori, `./install.sh --status` (no cal root).
+
 Desinstal·lar: `sudo ./uninstall.sh` (restaura el DNS del sistema; `--purge` esborra també la configuració).
 
 ## Com funciona

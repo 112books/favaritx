@@ -201,6 +201,7 @@ POST /api/settings      (només upstream predefinit, blockDoT, enabledLists)
 | [docs/03-api.md](docs/03-api.md) | referència de l'API local amb exemples |
 | [docs/04-operacio.md](docs/04-operacio.md) | diagnòstic, salut, còpies i rotació de registre |
 | [docs/05-desenvolupament.md](docs/05-desenvolupament.md) | compilar, mode dev, tests i regles d'or |
+| [docs/06-glossari.md](docs/06-glossari.md) | què és cada tipus de registre (A, AAAA, HTTPS, SVCB…) i com es decideix què es bloqueja |
 | [CHANGELOG.md](CHANGELOG.md) | historial de versions |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | com enviar canvis |
 

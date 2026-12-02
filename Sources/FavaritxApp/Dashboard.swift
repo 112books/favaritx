@@ -124,6 +124,11 @@ struct Dashboard: View {
         }
     }
 
+    /// Ajuda emergent per a un tipus del registre (arriba ja com a nom, no com a número).
+    private func qtypeHelp(_ name: String) -> String {
+        RecordType.all.first { $0.name == name }?.summary ?? "Tipus de registre DNS"
+    }
+
     private var logList: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -135,12 +140,18 @@ struct Dashboard: View {
                 ))
                 .toggleStyle(.checkbox)
                 Button {
+                    model.showLegend = true
+                } label: { Image(systemName: "questionmark.circle") }
+                    .buttonStyle(.borderless)
+                    .help("Què vol dir cada tipus de registre (A, AAAA, HTTPS, SVCB...)")
+                Button {
                     Task { await model.refresh() }
                 } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
+            .sheet(isPresented: $model.showLegend) { RecordTypeLegend() }
 
             if !model.reachable {
                 VStack(spacing: 10) {
@@ -160,6 +171,7 @@ struct Dashboard: View {
                             .frame(width: 7, height: 7)
                         Text(e.domain).font(.system(.callout, design: .monospaced))
                         Text(e.qtype).font(.caption2).foregroundStyle(.secondary)
+                            .help(qtypeHelp(e.qtype))
                             .frame(width: 44, alignment: .leading)
                         Spacer()
                         Text(e.at, style: .time).font(.caption).foregroundStyle(.secondary)

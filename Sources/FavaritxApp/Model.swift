@@ -27,6 +27,8 @@ final class Model: ObservableObject {
     @Published var killSwitch = false
     @Published var vpn: [String] = []
     @Published var tab = 0
+    /// Llegenda dels tipus de registre oberta.
+    @Published var showLegend = false
     @Published var lastAction: String?
     @Published var blockedIPs: Set<String> = []
     private var tick = 0

@@ -5,6 +5,15 @@ Versionat semàntic.
 
 ## [No publicat]
 
+### Afegit
+- **Llegenda dels tipus de registre.** Un botó _?_ al costat de l'activitat DNS
+  explica què és cada tipus (`A`, `AAAA`, `HTTPS`, `SVCB`, `CAA`...) i per què
+  importa, i cada fila del registre ho recorda en passar-hi el ratolí. Surt d'una
+  sola taula a `FavaritxCore` (`RecordType.all`), la mateixa que fa servir el motor
+  per escriure el nom del tipus, així que no poden divergir. També és a
+  `docs/06-glossari.md`, amb el raonament de per què es bloqueja per nom i no per
+  tipus.
+
 ### Seguretat
 - `POST /api/kill` només pot matar processos de l'usuari de la sessió gràfica.
   El dimoni corre com a root i el token de l'API és llegible pel grup `staff` —

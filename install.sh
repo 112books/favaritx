@@ -9,6 +9,35 @@ LA=/Library/LaunchDaemons/com.favaritx.dnsd.plist
 PF_CONF=/etc/pf.conf
 APP_DST="/Applications/Favàritx.app"
 
+# ./install.sh --status: compara el que hi ha instal·lat amb el repositori,
+# sense tocar res ni demanar contrasenya.
+if [[ "${1:-}" == "--status" ]]; then
+    REPO_COMMIT=$(git rev-parse --short HEAD 2>/dev/null || echo "?")
+    REPO_NOTE=""
+    [[ -n "$(git status --porcelain 2>/dev/null)" ]] && REPO_NOTE=" + canvis sense cometre"
+    if [[ -f "$CONF/installed" ]]; then
+        echo "Instal·lat:  $(cat "$CONF/installed")"
+    else
+        echo "Instal·lat:  desconegut (anterior a aquesta versió de l'instal·lador)"
+    fi
+    echo "Repositori:  ${REPO_COMMIT}${REPO_NOTE}"
+    if launchctl print system/com.favaritx.dnsd >/dev/null 2>&1; then
+        echo "Servei:      carregat"
+    else
+        echo "Servei:      aturat"
+    fi
+    PFINFO=$(pfctl -s info 2>&1 || true)
+    if echo "$PFINFO" | grep -q "Status: Enabled"; then
+        echo "pf:          actiu"
+    elif echo "$PFINFO" | grep -q "Status: Disabled"; then
+        echo "pf:          aturat"
+    else
+        echo "pf:          desconegut (cal root per consultar-ho)"
+    fi
+    echo "pf anotat:   $(cat "$CONF/pf-was-enabled" 2>/dev/null || echo '(sense registre)')  # el que uninstall.sh restaurarà"
+    exit 0
+fi
+
 if [[ $EUID -ne 0 ]]; then
     echo "Cal root. Torna-ho a executar així:  sudo ./install.sh"
     exit 1
@@ -20,6 +49,14 @@ fi
 
 TMPD=$(mktemp -d)
 trap 'rm -rf "$TMPD"' EXIT
+
+# Hi havia ja un Favàritx instal·lat? S'ha de mirar ARA, abans de tocar res:
+# els fitxers de sota es tornen a generar i llavors no distingiríem una
+# actualització d'una instal·lació nova.
+PREVIOUS_INSTALL=0
+if [[ -f "$CONF/dns-backup.json" || -f "$CONF/pf-was-enabled" || -f "$LA" || -x "$PREFIX/favaritx-dnsd" ]]; then
+    PREVIOUS_INSTALL=1
+fi
 
 echo "==> 1/6 Binaris"
 mkdir -p "$PREFIX" "$CONF/lists"
@@ -99,15 +136,26 @@ launchctl kickstart -k system/com.favaritx.dnsd 2>/dev/null || true
 sleep 10
 
 echo "==> 5/6 Activant pf"
-# recordem si pf ja estava actiu, perquè uninstall.sh el deixi com l'ha trobat
+# Anotem com estava pf ABANS de Favàritx, perquè uninstall.sh el deixi com el
+# va trobar. Només s'escriu un cop: una reinstal·lació no ha de sobreescriure
+# l'estat original amb el que hi ha ara (que ja és nostre).
 if [[ ! -f "$CONF/pf-was-enabled" ]]; then
-    if pfctl -s info 2>/dev/null | grep -q "Status: Enabled"; then echo yes; else echo no; fi > "$CONF/pf-was-enabled"
-    # si veníem d'una instal·lació anterior que no ho anotava, ara mateix
-    # quedaria registrat "yes" i uninstall no el desactivaria mai
-    echo "    estat original de pf anotat: $(cat "$CONF/pf-was-enabled")"
-    if [[ "$(cat "$CONF/pf-was-enabled")" == "yes" ]] && [[ -f "$CONF/dns-backup.json" ]]; then
-        echo "    AVÍS: pf ja constava actiu. Si el vas activar tu abans de Favàritx, fes-ho saber a uninstall;"
-        echo "          si no, atura'l a mà en desinstal·lar:  sudo pfctl -d"
+    if ! pfctl -s info 2>/dev/null | grep -q "Status: Enabled"; then
+        echo no > "$CONF/pf-was-enabled"
+        echo "    pf estava desactivat: l'activo jo i uninstall.sh el tornarà a aturar"
+    elif [[ $PREVIOUS_INSTALL -eq 1 ]]; then
+        # pf actiu i sense registre vol dir que l'ha encès una instal·lació
+        # anterior de Favàritx que encara no ho anotava: el Mac no ve amb pf
+        # activat de fàbrica. Anotar "yes" aquí deixaria pf encès per sempre
+        # després de desinstal·lar.
+        echo no > "$CONF/pf-was-enabled"
+        echo "    pf ja era actiu, però hi ha una instal·lació anterior de Favàritx:"
+        echo "    l'anoto com a DESACTIVAT, que és l'estat de fàbrica de macOS."
+        echo "    Si el tenies encès tu abans de Favàritx, canvia-ho ara amb:"
+        echo "        echo yes | sudo tee $CONF/pf-was-enabled"
+    else
+        echo yes > "$CONF/pf-was-enabled"
+        echo "    pf ja estava actiu abans d'instal·lar: el deixo com estava"
     fi
 fi
 pfctl -f "$PF_CONF" >/dev/null 2>&1 || true
@@ -133,6 +181,13 @@ fi
 rm -rf "$APP_DST"
 cp -R "dist/Favàritx.app" "$APP_DST"
 xattr -dr com.apple.quarantine "$APP_DST" 2>/dev/null || true
+
+# Rastre del que hi ha instal·lat, per poder-ho comparar amb el repositori
+# sense endevinar-ho:  ./install.sh --status
+APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DST/Contents/Info.plist" 2>/dev/null || echo "?")
+APP_BUILD=$(/usr/libexec/PlistBuddy -c 'Print :FavaritxBuild' "$APP_DST/Contents/Info.plist" 2>/dev/null || echo "?")
+printf '%s (%s) el %s\n' "$APP_VERSION" "$APP_BUILD" "$(date '+%Y-%m-%d %H:%M')" > "$CONF/installed"
+chmod 644 "$CONF/installed"
 
 sleep 1
 echo

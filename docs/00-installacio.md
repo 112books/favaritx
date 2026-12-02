@@ -31,6 +31,11 @@ cd favaritx
 sudo ./install.sh
 ```
 
+Per actualitzar a la versió del repositori: `./reinstall.sh` (proves → compilació →
+instal·lació, amb una sola contrasenya). Per veure què hi ha instal·lat sense tocar
+res: `./install.sh --status`, que compara el commit instal·lat amb el del repositori
+i et diu com està `pf` i com el deixarà `uninstall.sh`.
+
 L'instal·lador fa sis passos i és idempotent (es pot tornar a executar per actualitzar):
 
 | Pas | Què fa |
@@ -39,7 +44,7 @@ L'instal·lador fa sis passos i és idempotent (es pot tornar a executar per act
 | 2/6 | Crea `/usr/local/etc/favaritx/` i el token de l'API (0640 root:staff) |
 | 3/6 | Insereix els anchors de Favàritx a `/etc/pf.conf`, **validant amb `pfctl -n` abans d'aplicar res** (si falla, restaura la còpia) |
 | 4/6 | Instal·la el `LaunchDaemon` `com.favaritx.dnsd`, amb fins a tres intents de càrrega |
-| 5/6 | Activa `pf` |
+| 5/6 | Activa `pf`, i anota abans com estava perquè `uninstall.sh` el deixi igual |
 | 6/6 | Tanca l'app si corria, copia el paquet nou a `/Applications` i l'obre |
 
 Al final comprova dues coses: que l'API respon i que el DNS local resol.

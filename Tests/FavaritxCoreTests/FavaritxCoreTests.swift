@@ -425,3 +425,30 @@ import Testing
         #expect(!VPNPolicy.vpnUp(services: nil, tunnels: []))
     }
 }
+
+@Suite struct RecordTypeTests {
+    @Test func namesAndCodes() {
+        #expect(RecordType.name(1) == "A")
+        #expect(RecordType.name(28) == "AAAA")
+        #expect(RecordType.name(65) == "HTTPS")
+        #expect(RecordType.name(64) == "SVCB")
+        #expect(RecordType.name(257) == "CAA")
+        #expect(RecordType.name(1234) == "T1234")
+        // la funció que fa servir el registre i la llegenda no poden divergir
+        #expect(qtypeName(15) == "MX")
+        #expect(qtypeName(65) == RecordType.name(65))
+    }
+
+    /// La llegenda s'ha de poder llegir sencera: cap nom ni resum buit i cap
+    /// codi repetit, o la interficie ensenyaria dues vegades la mateixa cosa.
+    @Test func legendIsComplete() {
+        #expect(RecordType.all.count >= 15)
+        #expect(Set(RecordType.all.map(\.code)).count == RecordType.all.count)
+        for t in RecordType.all {
+            #expect(!t.name.isEmpty)
+            #expect(!t.summary.isEmpty)
+            #expect(RecordType.name(t.code) == t.name)
+            #expect(RecordType.info(t.code) == t)
+        }
+    }
+}

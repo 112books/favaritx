@@ -20,25 +20,9 @@ public struct LogEntry: Sendable {
     public var qtypeName_: String { qtypeName(qtype) }
 }
 
-public func qtypeName(_ t: UInt16) -> String {
-    switch t {
-    case 1: return "A"
-    case 2: return "NS"
-    case 5: return "CNAME"
-    case 6: return "SOA"
-    case 12: return "PTR"
-    case 15: return "MX"
-    case 16: return "TXT"
-    case 28: return "AAAA"
-    case 33: return "SRV"
-    case 43: return "DS"
-    case 48: return "DNSKEY"
-    case 64: return "SVCB"
-    case 65: return "HTTPS"
-    case 255: return "ANY"
-    default: return "T\(t)"
-    }
-}
+/// Nom del tipus, sempre per la mateixa taula que fa servir la llegenda del
+/// panell (`RecordType`), perquè no hi hagi dues llistes que divergeixin.
+public func qtypeName(_ t: UInt16) -> String { RecordType.name(t) }
 
 public final class QueryLog: @unchecked Sendable {
     private let lock = NSLock()

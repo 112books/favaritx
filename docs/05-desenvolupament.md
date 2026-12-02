@@ -64,6 +64,20 @@ curl -H "Authorization: Bearer devtoken123" http://127.0.0.1:8473/api/status
 swift test --disable-sandbox
 ```
 
+Si això falla amb `external macro implementation type 'TestingMacros.…' could
+not be found`, no és el codi: amb les Command Line Tools, SwiftPM no passa el
+`-plugin-path` de les macros de swift-testing i no pot ni compilar les proves.
+En aquest cas fem servir la via directa, que compila el mòdul i el binari de
+proves a mà amb el mateix toolchain:
+
+```bash
+./scripts/test-offline.sh            # totes les proves
+./scripts/test-offline.sh --filter RecordTypeTests   # només algunes
+```
+
+`reinstall.sh` ja ho prova sol: intenta `swift test` i, si topa amb aquest error,
+passa a la via directa.
+
 Cobreixen: parseig del fil DNS (incloent-hi bucles de compressió), normalització i
 coincidència de la llista, validació d'URLs DoH, generació de regles de pf i
 descodificació tolerant de `settings.json`.

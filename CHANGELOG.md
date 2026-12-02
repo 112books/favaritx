@@ -16,6 +16,12 @@ Versionat semàntic.
   fitxer que llegeix `pfctl`.
 
 ### Corregit
+- **iCloud Private Relay comptava com a VPN.** El mode estricte deduïa que hi havia
+  VPN de si hi havia algun túnel aixecat amb adreça global, i Private Relay crea un
+  `utun` de debò: amb Private Relay actiu el kill switch no es desarmava mai sol i el
+  que quedava permès era el túnel d'Apple. Ara "hi ha VPN" es pregunta a
+  `scutil --nc list` (serveis connectats) i els túnels només decideixen quines
+  interfícies poden passar. `/api/status` hi afegeix `vpnServices`.
 - **Un perfil de xarxa es quedava aplicat per sempre.** Quan l'SSID no coincidia
   amb cap perfil, el vigilant feia `return` i deixava el perfil anterior posat:
   canviar d'una wifi amb kill switch a una altra d'on no en tocava deixava el mode

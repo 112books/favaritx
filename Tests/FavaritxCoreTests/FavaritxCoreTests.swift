@@ -271,3 +271,39 @@ import Testing
         #expect(DNSWire.parseQuestion(bad) == nil)
     }
 }
+
+@Suite struct APIHardeningTests {
+    /// El token de l'API el llegeix qualsevol usuari del grup staff i el dimoni
+    /// corre com a root: /api/kill no pot matar res que no sigui de l'usuari de
+    /// la sessió gràfica. Abans era un kill d'arrel a l'abast de tothom.
+    @Test func killPolicyProtectsRootAndOtherUsers() {
+        #expect(KillPolicy.mayKill(pid: 4242, consoleUID: 501, ownerUID: 501))
+        #expect(!KillPolicy.mayKill(pid: 4242, consoleUID: 501, ownerUID: 0))    // root
+        #expect(!KillPolicy.mayKill(pid: 4242, consoleUID: 501, ownerUID: 502))  // altre usuari
+        #expect(!KillPolicy.mayKill(pid: 4242, consoleUID: 501, ownerUID: nil))  // ja no hi és
+        #expect(!KillPolicy.mayKill(pid: 1, consoleUID: 501, ownerUID: 501))     // launchd
+        #expect(!KillPolicy.mayKill(pid: 0, consoleUID: 0, ownerUID: 0))         // kernel
+        #expect(!KillPolicy.mayKill(pid: -7, consoleUID: 501, ownerUID: 501))
+        #expect(!KillPolicy.mayKill(pid: 4242, consoleUID: 0, ownerUID: 0))      // sense sessió
+    }
+
+    @Test func ownerUIDOfThisProcess() throws {
+        let uid = try #require(RunningApps.ownerUID(of: getpid()))
+        #expect(uid == getuid())
+        #expect(RunningApps.ownerUID(of: 0) == nil)
+        #expect(RunningApps.ownerUID(of: -1) == nil)
+    }
+
+    /// Les adreces del panell acaben dins un fitxer que llegeix pfctl: si hi
+    /// entra una línia que no és cap adreça, la taula queda mal formada i el
+    /// bloqueig d'endpoints deixa de funcionar en silenci.
+    @Test func blockedEndpointsAreValidated() {
+        let good = ["203.0.113.5", "198.51.100.0/24", "2001:db8::1"]
+        let bad = ["", "   ", "a b", "hola", "1.2.3.4; drop", "300.1.1.1",
+                   "1.2.3.4/33", "::gg", "203.0.113.5 port", "<favaritx_blocked>"]
+        #expect(PF.validBlocked(good) == good)
+        #expect(PF.validBlocked(bad).isEmpty)
+        #expect(PF.validBlocked(good + bad) == good)
+        #expect(PF.validBlocked(good + good) == good)   // sense duplicats
+    }
+}

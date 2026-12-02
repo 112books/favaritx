@@ -148,6 +148,30 @@ if dig +short +time=3 +tries=1 @127.0.0.1 example.com >/dev/null 2>&1; then
 else
     echo " AVIS: el DNS local no respon"
 fi
+
+# La prova que importa de debò: el resolutor DEL SISTEMA, que ara apunta al
+# proxy. Si això falla, el Mac es queda sense xarxa i no es pot arreglar des
+# del panell (que va per loopback però no resol noms).
+echo -n "    DNS del sistema a través del proxy"
+dscacheutil -flushcache >/dev/null 2>&1 || true
+OK=0
+for name in example.com www.apple.com github.com; do
+    if dig +short +time=3 +tries=1 "$name" >/dev/null 2>&1; then OK=1; break; fi
+    sleep 2
+done
+if [[ $OK -eq 1 ]]; then
+    echo " -> OK"
+else
+    echo " -> FALLA"
+    echo "    El sistema no resol res amb el DNS apuntant al proxy. Restauro els"
+    echo "    servidors originals i aturo el servei perquè no torni a passar."
+    "$PREFIX/favaritx-dnsd" --restore-dns || true
+    dscacheutil -flushcache >/dev/null 2>&1 || true
+    launchctl bootout system/com.favaritx.dnsd 2>/dev/null || true
+    echo "    Revisa què ha passat: tail -50 /var/log/com.favaritx.dnsd.log"
+    echo "    Per treure-ho del tot: sudo ./uninstall.sh"
+    exit 1
+fi
 echo " Regles:      sudo pfctl -a com.favaritx/rdr -s rules"
 echo " Desinstal·lar: sudo ./uninstall.sh"
 echo "=============================================="

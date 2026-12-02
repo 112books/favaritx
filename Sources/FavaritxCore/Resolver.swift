@@ -35,6 +35,31 @@ public final class Resolver: @unchecked Sendable {
         guard let q = msg.question else { return nil }
         let qid = msg.id
 
+        // El nostre propi servidor DoH: contestem nosaltres amb les adreces que
+        // vam resoldre a l'arrencada. Si el DNS del sistema apunta a nosaltres i
+        // nosaltres preguntéssim al sistema per resoldre'l, seria un bucle que
+        // deixaria el Mac sense xarxa (ni tan sols podríem fer DoH).
+        if doh.isOwnEndpoint(q.name) {
+            let all = doh.addresses(forHost: q.name)
+            let v4 = all.filter { !$0.contains(":") }
+            let v6 = all.filter { $0.contains(":") }
+            switch q.qtype {
+            case 1 where !v4.isEmpty, 28 where !v6.isEmpty:
+                let resp = DNSWire.addressResponse(query: query, questionEnd: q.endOffset,
+                                                   ipv4: q.qtype == 1 ? v4 : [],
+                                                   ipv6: q.qtype == 28 ? v6 : [])
+                log.add(domain: q.name, qtype: q.qtype, outcome: "cached", client: client)
+                return resp
+            case 1, 28:
+                // el coneixem, però no tenim adreces d'aquesta família
+                log.add(domain: q.name, qtype: q.qtype, outcome: "cached", client: client)
+                return DNSWire.errorResponse(query: query, questionEnd: q.endOffset, rcode: 0)
+            default:
+                // MAIL, HTTPS...: no els resolem nosaltres i no podem delegar
+                return DNSWire.servfail(query: query)
+            }
+        }
+
         if !enabled {
             do {
                 let resp = try await doh.query(query)

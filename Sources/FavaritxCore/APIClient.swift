@@ -26,6 +26,7 @@ public final class APIClient: @unchecked Sendable {
         public var lists: [(name: String, count: Int)] = []
         public var pfHooked = false
         public var killSwitch = false
+        public var vpn: [String] = []
         public var activeProfile: String?
         public var lastError: String?
         public var reachable = false
@@ -43,6 +44,7 @@ public final class APIClient: @unchecked Sendable {
         s.counters = (obj["counters"] as? [String: Int]) ?? [:]
         s.pfHooked = obj["pfHooked"] as? Bool ?? false
         s.killSwitch = obj["killSwitch"] as? Bool ?? false
+        s.vpn = (obj["vpn"] as? [String]) ?? []
         s.activeProfile = obj["activeProfile"] as? String
         s.lastError = obj["lastError"] as? String
         if let lists = obj["lists"] as? [[String: Any]] {

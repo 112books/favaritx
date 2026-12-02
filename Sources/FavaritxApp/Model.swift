@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import FavaritxCore
 
@@ -24,6 +25,7 @@ final class Model: ObservableObject {
     @Published var profileNames: [(name: String, ssid: String?, kill: Bool)] = []
     @Published var activeProfile: String?
     @Published var killSwitch = false
+    @Published var vpn: [String] = []
     @Published var tab = 0
     @Published var lastAction: String?
     @Published var blockedIPs: Set<String> = []
@@ -70,6 +72,7 @@ final class Model: ObservableObject {
             lists = s.lists
             pfHooked = s.pfHooked
             killSwitch = s.killSwitch
+            vpn = s.vpn
             lastError = s.lastError
         } else {
             reachable = false
@@ -139,6 +142,32 @@ final class Model: ObservableObject {
         _ = await client?.applyProfile(name)
         await refresh()
         busy = false
+    }
+
+    /// Interfícies de túnel amb adreça: la prova que hi ha una VPN aixecada.
+    var vpnLabel: String { vpn.isEmpty ? "cap VPN" : vpn.joined(separator: ", ") }
+
+    /// Mode estricte amb confirmació: sense VPN és tallar-se la xarxa un mateix.
+    func requestKillSwitch(_ on: Bool) async {
+        if on {
+            let alert = NSAlert()
+            alert.messageText = "Activa el mode estricte?"
+            alert.informativeText = """
+            Mentre duri el mode estricte només surt trànsit pels túnels de VPN. \
+            Sense cap VPN connectada et quedaràs sense internet i sense DNS.
+
+            Ara mateix: \(vpnLabel).
+
+            Si no detecto cap VPN durant 5 minuts, el desarmaré sol. També el \
+            pots aturar sense el panell: sudo touch /usr/local/etc/favaritx/disable-killswitch
+            """
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "Activa'l")
+            alert.addButton(withTitle: "Cancel·la")
+            alert.icon = NSImage(named: NSImage.cautionName)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        await setKillSwitch(on)
     }
 
     func setKillSwitch(_ on: Bool) async {

@@ -6,7 +6,7 @@
    qualsevol app del Mac
         │  consulta DNS
         ▼
-   mDNSResponder  (servidors: 127.0.0.1 + els originals de reserva)
+   mDNSResponder  (servidors: 127.0.0.1 [+ els originals, si dnsFallback])
         │
         ▼
    ┌──────────────────────┐         ┌───────────────────────────┐
@@ -44,6 +44,10 @@ resolutor de reserva** i no et quedes sense internet. Els originals es desen a
 Un vigilant torna a aplicar-ho cada 60 s, perquè canviar de xarxa (o connectar un
 cable) no es mengen la configuració.
 
+Amb `dnsFallback: false` el proxy és l'únic resolutor (més privat). Llavors la
+reserva és el mateix motor: si el DoH falla tres comprovacions seguides, el vigilant
+torna a posar els originals darrere i els treu quan el DoH es recupera.
+
 Les regles `rdr` es mantenen igualment: no fan mal, i cobreixen el cas que algun
 dia es vulgui fer de proxy per a altres equips de la xarxa local.
 
@@ -66,7 +70,21 @@ anchor "com.favaritx/filter"           ← i aquí
 Posar-ho al final del fitxer dona:
 *"Rules must be in order: options, normalization, queueing, translation, filtering"*.
 
-### 3. Sense Network Extension
+### 3. El proxy ha de saber resoldre's a si mateix
+
+Si el resolutor del sistema només apunta a `127.0.0.1`, el client DoH necessita
+resoldre `dns.quad9.net`… i l'única via seria preguntar-nos-ho a nosaltres, que per
+contestar necessita el DoH. **Bucle**, i el Mac es queda sense resoldre res: és la
+manera més fàcil de deixar-se sense xarxa amb un proxy DNS.
+
+Per això, abans d'apuntar-hi el sistema, el dimoni fa un `getaddrinfo` dels hosts
+dels seus endpoints (`DoHClient.bootstrap`) i després els contesta ell mateix
+(`Resolver` + `DNSWire.addressResponse`). Aquests noms no es reenvien mai aigües amunt.
+Si mai no els pot resoldre, `knownIPs` porta les adreces de Quad9, Cloudflare,
+Mullvad i AdGuard; i `install.sh` comprova el resolutor del sistema (no el proxy) i
+desfà la instal·lació si no resol.
+
+### 4. Sense Network Extension
 
 El bloqueig per aplicació de veritat (estil Little Snitch) necessita
 `com.apple.developer.network-extension.filter-data`, un permís que Apple no dona a
@@ -82,12 +100,12 @@ projectes personals. El que sí que es pot fer, i és el que fa Favàritx:
 
 | Fitxer | Responsabilitat |
 |---|---|
-| `TalaiaCore/DNSWire.swift` | parseig del fil DNS: preguntes, respostes d'error, TTL mínim |
+| `FavaritxCore/DNSWire.swift` | parseig del fil DNS: preguntes, respostes d'error, TTL mínim, respostes d'adreces |
 | `Blocklist.swift` | càrrega de llistes, normalització i coincidència per sufix |
 | `Cache.swift` | memòria cau amb TTL i desallotjament |
 | `DoHClient.swift` | client RFC 8484 (POST `application/dns-message`) |
 | `Resolver.swift` | decideix: bloquejat / caché / DoH / error |
-| `PF.swift` | generació i aplicació de regles, taula d'endpoints, kill switch |
+| `PF.swift` | generació i validació de regles (`pfctl -n`), taula d'endpoints, mode estricte |
 | `DNSConfig.swift` | `networksetup`: apuntar, desar còpia, restaurar |
 | `Connections.swift` | connexions TCP establertes → procés |
 | `BrowserAudit.swift` | DoH propi de Firefox/Chrome/Brave/Edge |

@@ -65,14 +65,23 @@ public enum DNSConfig {
 
     /// Posa 127.0.0.1 al davant dels servidors de cada servei actiu.
     /// Deixem els originals darrere com a reserva si el proxy cau.
+    /// Posa el proxy local com a unic resolutor (o amb els originals de reserva).
+    ///
+    /// Per defecte NO es deixa cap servidor darrere: si hi hagues un 8.8.8.8,
+    /// macOS el fa servir per fer el seu propi DNS xifrat i se salta el filtre.
     @discardableResult
-    public static func enforce() -> Int {
+    public static func enforce(keepFallback: Bool = false) -> Int {
         var changed = 0
         for s in activeServices() {
             let cur = servers(for: s)
-            if cur.first == localServer { continue }
-            let rest = cur.filter { $0 != localServer }
-            if setServers([localServer] + rest, for: s) { changed += 1 }
+            if keepFallback {
+                if cur.first == localServer { continue }
+                let rest = cur.filter { $0 != localServer }
+                if setServers([localServer] + rest, for: s) { changed += 1 }
+            } else {
+                if cur == [localServer] { continue }
+                if setServers([localServer], for: s) { changed += 1 }
+            }
         }
         return changed
     }
@@ -80,7 +89,7 @@ public enum DNSConfig {
     public static var isPointingToLocal: Bool {
         let services = activeServices()
         guard !services.isEmpty else { return false }
-        return services.allSatisfy { servers(for: $0).first == localServer }
+        return services.allSatisfy { servers(for: $0) == [localServer] }
     }
 
     /// Torna als servidors originals. Els serveis que no surten a la còpia

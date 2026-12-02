@@ -46,11 +46,20 @@ final class Controller: @unchecked Sendable {
         if PF.isRoot {
             if settings.stealDNS {
                 DNSConfig.saveBackup(paths)
-                let n = DNSConfig.enforce()
-                Log.shared.info("DNS del sistema apuntat a 127.0.0.1 (\(n) serveis)")
+                // Resolem el nostre propi DoH ABANS d'apuntar-hi el sistema: si
+                // no, quan el sistema pregunti pel host del DoH ens ho preguntarà
+                // a nosaltres i no en sortirem mai.
+                resolver.doh.bootstrap()
+                let n = DNSConfig.enforce(keepFallback: settings.dnsFallback)
+                Log.shared.info("DNS del sistema apuntat a 127.0.0.1 (\(n) serveis, reserva: \(settings.dnsFallback ? "sí" : "no"))")
                 startDNSWatchdog()
             }
-            let r = PF.apply(settings: settings, paths: paths, localPort: port)
+            // Si el mode estricte va quedar desat i no hi ha cap VPN (per
+            // exemple després de reiniciar), es desarma abans d'aplicar res:
+            // per això tornem a llegir la configuració just després.
+            bootKillSwitchCheck()
+            let bootSettings = snapshot()
+            let r = PF.apply(settings: bootSettings, paths: paths, localPort: port)
             if !r.ok { lastError = r.output; Log.shared.warn("pf: \(r.output)") }
             if !PF.pfConfHooked() {
                 Log.shared.warn("/etc/pf.conf no té l'anchor com.favaritx — executa install.sh")
@@ -76,13 +85,120 @@ final class Controller: @unchecked Sendable {
         let s = snapshot()
         guard PF.isRoot else { return }
         if s.enabled, s.stealDNS {
-            let n = DNSConfig.enforce()
+            let n = DNSConfig.enforce(keepFallback: s.dnsFallback)
             if n > 0 { Log.shared.info("DNS reorganitzat a \(n) serveis") }
+            checkDoHHealth(s)
         }
         if s.enabled, s.autoProfiles, !s.profiles.isEmpty { autoSelectProfile() }
-        if s.enabled, s.killSwitch {
-            _ = PF.apply(settings: s, paths: paths, localPort: port)
+        checkKillSwitch(s)
+    }
+
+    // MARK: salut del DoH
+
+    /// Comprovacions seguides amb el DoH caigut abans de posar-hi reserva.
+    static let dohFailOpenChecks = 3
+
+    private var dohFailures = 0
+
+    /// Si el DNS del sistema apunta només a nosaltres i el DoH no respon, el
+    /// Mac es queda sense resoldre absolutament res: ni tan sols pot arribar al
+    /// servidor DoH. En aquest cas tornem a posar els servidors originals de
+    /// reserva (sense deixar de filtrar) i, quan el DoH torna, els treiem.
+    private func checkDoHHealth(_ s: Settings) {
+        if resolver.doh.lastError != nil {
+            dohFailures += 1
+            guard dohFailures >= Controller.dohFailOpenChecks, !s.dnsFallback else { return }
+            dohFailures = 0
+            let n = DNSConfig.enforce(keepFallback: true)
+            Log.shared.warn("el DoH no respon (\(resolver.doh.lastError ?? "?")): poso els servidors originals de reserva (\(n) serveis)")
+        } else if dohFailures > 0 {
+            dohFailures = 0
+            guard !s.dnsFallback else { return }
+            let n = DNSConfig.enforce(keepFallback: false)
+            Log.shared.info("DoH recuperat: trec la reserva (\(n) serveis)")
         }
+    }
+
+    // MARK: mode estricte
+
+    /// Quant de temps tolerem el mode estricte sense cap túnel aixecat abans
+    /// de desarmar-lo. És una xarxa de seguretat, no una comoditat: amb les
+    /// regles antigues, un kill switch activat sense VPN deixava el Mac sense
+    /// xarxa i l'usuari només en podia sortir desinstal·lant.
+    static let killSwitchGrace: TimeInterval = 300
+
+    /// Fitxer d'emergència. Si existeix, el mode estricte es desarma tot sol:
+    ///   sudo touch /usr/local/etc/favaritx/disable-killswitch
+    /// Serveix quan no hi ha accés al panell o la UI no respon.
+    static let panicFile = "disable-killswitch"
+
+    private var noTunnelSince: Date?
+
+    /// En arrencar, el mode estricte només es manté si hi ha una VPN aixecada.
+    ///
+    /// És exactament el cas que va deixar un usuari sense xarxa: kill switch
+    /// desat a settings.json, Mac reiniciat, cap VPN i cap manera de sortir-ne.
+    private func bootKillSwitchCheck() {
+        let s = snapshot()
+        guard s.enabled, s.killSwitch else { return }
+        let vpn = PF.vpnInterfaces()
+        if vpn.isEmpty {
+            disarmKillSwitch("arrencada sense cap VPN aixecada")
+        } else {
+            Log.shared.info("mode estricte armat (VPN: \(vpn.joined(separator: ", ")))")
+        }
+    }
+
+    private func checkKillSwitch(_ s: Settings) {
+        guard s.enabled, s.killSwitch else {
+            noTunnelSince = nil
+            return
+        }
+
+        // 1. ordre d'emergència per fitxer
+        let panic = paths.home.appendingPathComponent(Controller.panicFile)
+        if FileManager.default.fileExists(atPath: panic.path) {
+            try? FileManager.default.removeItem(at: panic)
+            disarmKillSwitch("fitxer d'emergència trobat (\(Controller.panicFile))")
+            return
+        }
+
+        // 2. sense túnel: comptem quants minuts fa que dura
+        let vpn = PF.vpnInterfaces()
+        if vpn.isEmpty {
+            let now = Date()
+            if let since = noTunnelSince {
+                if now.timeIntervalSince(since) >= Controller.killSwitchGrace {
+                    let min = Int(Controller.killSwitchGrace / 60)
+                    disarmKillSwitch("cap VPN aixecada des de fa \(min) min")
+                    return
+                }
+            } else {
+                noTunnelSince = now
+                let min = Int(Controller.killSwitchGrace / 60)
+                Log.shared.warn("mode estricte sense cap VPN aixecada; si continua així es desarmarà en \(min) min")
+            }
+        } else if noTunnelSince != nil {
+            noTunnelSince = nil
+            Log.shared.info("VPN detectada: \(vpn.joined(separator: ", "))")
+        }
+
+        // 3. refresquem les regles: interfícies noves i túnels que acaben d'aixecar-se
+        let cur = snapshot()
+        let r = PF.apply(settings: cur, paths: paths, localPort: port)
+        if !r.ok { lastError = r.output; Log.shared.warn("pf: \(r.output)") }
+    }
+
+    /// Desarma el mode estricte i ho deixa dit al registre i a settings.json.
+    private func disarmKillSwitch(_ reason: String) {
+        var s = snapshot()
+        guard s.killSwitch else { return }
+        s.killSwitch = false
+        noTunnelSince = nil
+        lock.lock(); settings = s; lock.unlock()
+        try? s.save(paths)
+        _ = PF.apply(settings: s, paths: paths, localPort: port)
+        Log.shared.warn("mode estricte desactivat automàticament: \(reason)")
     }
 
     /// SSID de la wifi activa (nil si vas per cable).
@@ -121,6 +237,7 @@ final class Controller: @unchecked Sendable {
 
     func afterSettingsChange(_ s: Settings) {
         resolver.doh.setEndpoints(s.dohEndpoints)
+        resolver.doh.bootstrap()
         resolver.enabled = s.enabled
         reloadLists()
         applyPF()
@@ -234,12 +351,15 @@ final class Controller: @unchecked Sendable {
                 "rules": blocklist.rulesCount,
                 "cacheEntries": cache.count,
                 "counters": queries.counters(),
+                "dohError": resolver.doh.lastError as Any? ?? NSNull(),
                 "pfHooked": PF.pfConfHooked(),
                 "dnsLocal": DNSConfig.isPointingToLocal,
                 "pfRoot": PF.isRoot,
                 "interfaces": PF.activeInterfaces(),
                 "lastError": lastError as Any? ?? NSNull(),
                 "killSwitch": s.killSwitch,
+                "vpn": PF.vpnInterfaces(),
+                "killSwitchAllow": s.killSwitchAllow,
                 "activeProfile": s.activeProfile as Any? ?? NSNull(),
                 "blockedEndpoints": s.blockedEndpoints.count,
                 "lists": blocklist.stats.map { ["name": $0.key, "count": $0.value] },
@@ -351,9 +471,15 @@ final class Controller: @unchecked Sendable {
             s.killSwitch = value
             lock.lock(); settings = s; lock.unlock()
             try? s.save(paths)
+            noTunnelSince = nil
             applyPF()
+            let vpn = PF.vpnInterfaces()
+            if value && vpn.isEmpty {
+                let min = Int(Controller.killSwitchGrace / 60)
+                Log.shared.warn("mode estricte activat sense cap VPN: la xarxa queda tallada fins que n'hi hagi una (o \(min) min)")
+            }
             Log.shared.info("mode estricte \(value ? "activat" : "desactivat")")
-            return (200, ["killSwitch": value, "vpn": PF.vpnInterfaces()])
+            return (200, ["killSwitch": value, "vpn": vpn, "allow": s.killSwitchAllow])
 
         case ("GET", "/api/browsers"):
             let found = BrowserAudit.run()
@@ -411,6 +537,7 @@ final class Controller: @unchecked Sendable {
                 "enabledLists": s.enabledLists,
                 "blockDoT": s.blockDoT,
                 "redirectDNS": s.redirectDNS,
+                "killSwitchAllow": s.killSwitchAllow,
                 "presets": Settings.presets,
             ])
 
@@ -421,7 +548,7 @@ final class Controller: @unchecked Sendable {
             // L'API és accessible a qualsevol usuari amb el token (grup staff).
             // customDoH, stealDNS i redirectDNS només es poden canviar editant
             // settings.json com a root: un servidor DoH arbitrari segrestaria tot el DNS.
-            let sensitive = ["customDoH", "stealDNS", "redirectDNS"].filter { obj[$0] != nil }
+            let sensitive = ["customDoH", "stealDNS", "redirectDNS", "killSwitchAllow"].filter { obj[$0] != nil }
             if !sensitive.isEmpty {
                 return (403, ["error": "\(sensitive.joined(separator: ", ")) nomes es poden canviar a settings.json (root)"])
             }

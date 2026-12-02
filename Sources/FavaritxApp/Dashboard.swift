@@ -98,6 +98,15 @@ struct Dashboard: View {
                     .font(.caption).foregroundStyle(.orange)
                     .help("Executa install.sh perquè la redirecció DNS sigui efectiva")
             }
+            if model.killSwitch {
+                Label(model.vpn.isEmpty ? "Mode estricte sense VPN" : "Mode estricte · \(model.vpnLabel)",
+                      systemImage: model.vpn.isEmpty ? "exclamationmark.octagon.fill" : "lock.shield.fill")
+                    .font(.caption)
+                    .foregroundStyle(model.vpn.isEmpty ? .red : .orange)
+                    .help(model.vpn.isEmpty
+                          ? "Només surt trànsit pels túnels de VPN i no n'hi ha cap: et quedaràs sense xarxa. Es desarmarà sol als 5 minuts."
+                          : "Només surt trànsit pels túnels de VPN.")
+            }
             if let e = model.lastError {
                 Label(e, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange).lineLimit(1)

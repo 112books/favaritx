@@ -97,7 +97,153 @@ import Testing
     @Test func dotBlockCoversIPv6() {
         let r = PF.rulesFilter(settings: Settings())
         #expect(r.contains("block drop out quick proto tcp from any to any port 853"))
-        #expect(!r.contains(" inet "))
+        #expect(r.contains("block drop out quick proto udp from any to any port 853"))
+        // Les regles del 853 no han de portar "inet": han de cobrir IPv4 i IPv6.
+        // (La resta del ruleset sí que en porta: la taula d'endpoints és inet.)
+        for line in r.split(separator: "\n") where line.contains("port 853") {
+            #expect(!line.contains(" inet "), "\(line)")
+        }
+    }
+
+    /// El kill switch ha de deixar sortir els túnels. Si els bloqueja (com
+    /// feia abans), la VPN no pot ni aixecar-se i el Mac queda sense xarxa.
+    @Test func killSwitchOpensTheTunnel() throws {
+        var s = Settings()
+        s.killSwitch = true
+        let r = PF.rulesFilter(settings: s)
+
+        #expect(r.contains("pass out quick on { utun* ipsec* ppp* } all"))
+        #expect(r.contains("block drop out quick all"))
+        // DHCP i IPv6: sense això el Mac perd l'adreça i no torna la xarxa
+        #expect(r.contains("proto udp from any port 68 to any port 67"))
+        #expect(r.contains("inet6 proto icmp6 all"))
+        // IPsec: el trànsit del túnel viatja per la interfície física
+        #expect(r.contains("proto esp all"))
+        #expect(r.contains("port { 500, 4500 }"))
+
+        // els pass han d'anar ABANS del block (tots són quick)
+        let pass = try #require(r.range(of: "pass out quick on { utun*"))
+        let block = try #require(r.range(of: "block drop out quick all"))
+        #expect(pass.lowerBound < block.lowerBound)
+    }
+
+    /// Fora del mode estricte no hi ha cap "block all": pf deixa passar el que
+    /// no encaixa amb cap regla, i afegir passes per port 80/443 trencaria el
+    /// kill switch quan estigués activat.
+    @Test func normalModeHasNoCatchAllBlock() {
+        let r = PF.rulesFilter(settings: Settings())
+        #expect(!r.contains("block drop out quick all"))
+        #expect(r.contains("pass out quick on lo0 all"))
+    }
+
+    @Test func allowEntriesAreValidated() {
+        #expect(PF.parseAllowTarget("203.0.113.5")?.port == nil)
+        #expect(PF.parseAllowTarget("203.0.113.5:51820")?.port == "51820")
+        #expect(PF.parseAllowTarget(" 198.51.100.0/24 ")?.host == "198.51.100.0/24")
+        #expect(PF.parseAllowTarget("2001:db8::1")?.isIPv6 == true)
+        #expect(PF.parseAllowTarget("2001:db8::/32") != nil)
+        // res que no sigui una adreça
+        #expect(PF.parseAllowTarget("") == nil)
+        #expect(PF.parseAllowTarget("brossa") == nil)
+        #expect(PF.parseAllowTarget("203.0.113.5:0") == nil)
+        #expect(PF.parseAllowTarget("203.0.113.5:70000") == nil)
+        #expect(PF.parseAllowTarget("999.1.1.1") == nil)
+        #expect(PF.parseAllowTarget("10.0.0.0/33") == nil)
+        #expect(PF.parseAllowTarget("1.2.3.4\nblock all") == nil)
+        #expect(PF.parseAllowTarget("1.2.3.4 pass all") == nil)
+    }
+
+    @Test func allowEntriesEndUpInRules() {
+        var s = Settings()
+        s.killSwitch = true
+        s.killSwitchAllow = ["203.0.113.5:51820", "2001:db8::1", "brossa"]
+        let r = PF.rulesFilter(settings: s)
+        #expect(r.contains("to 203.0.113.5 port 51820"))
+        #expect(r.contains("to 2001:db8::1"))
+        #expect(!r.contains("brossa"))
+    }
+
+    /// El que generem ha de ser pf vàlid de veritat, no només "semblar-ho".
+    /// `pfctl -n` valida sintaxi sense necessitat de root.
+    @Test func generatedRulesParseInPfctl() throws {
+        for killSwitch in [false, true] {
+            var s = Settings()
+            s.redirectDNS = true
+            s.killSwitch = killSwitch
+            s.killSwitchAllow = ["203.0.113.5:51820", "2001:db8::/32"]
+            let bodies: [(String, String)] = [
+                ("rdr", PF.rulesRDR(settings: s, localPort: 5399)),
+                ("filter", PF.rulesFilter(settings: s)),
+            ]
+            for (name, body) in bodies {
+                let f = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("favaritx-pf-\(name)-\(UUID().uuidString).conf")
+                try body.write(to: f, atomically: true, encoding: .utf8)
+                defer { try? FileManager.default.removeItem(at: f) }
+                let r = PF.run("/sbin/pfctl", ["-n", "-f", f.path])
+                #expect(r.ok, "\(name) (killSwitch=\(killSwitch)): \(r.output)")
+            }
+        }
+    }
+}
+
+@Suite struct DoHBootstrapTests {
+    /// Consulta DNS en brut (una sola pregunta).
+    func query(_ name: String, qtype: UInt16) -> [UInt8] {
+        var b: [UInt8] = [0xAB, 0xCD, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]
+        for label in name.split(separator: ".") {
+            b.append(UInt8(label.utf8.count))
+            b += Array(label.utf8)
+        }
+        b.append(0)
+        b += [UInt8(qtype >> 8), UInt8(qtype & 0xFF), 0, 1]
+        return b
+    }
+
+    func ancount(_ b: [UInt8]) -> Int { Int((UInt16(b[6]) << 8) | UInt16(b[7])) }
+
+    /// El DNS del sistema apunta a nosaltres: si el Resolver no respongués ell
+    /// mateix pel host del DoH, la resolució entraria en bucle i el Mac es
+    /// quedaria sense xarxa. Aquí ho comprovem sense tocar la xarxa.
+    @Test func answersOwnDoHHost() async throws {
+        let doh = DoHClient(endpoints: [URL(string: "https://dns.quad9.net/dns-query")!])
+        let r = Resolver(blocklist: Blocklist(), cache: DNSCache(), doh: doh,
+                         log: QueryLog(), enabled: true)
+
+        let a = try #require(await r.handle(query: query("dns.quad9.net", qtype: 1), client: "test"))
+        #expect(ancount(a) >= 1)
+        #expect(DNSWire.parseQuestion(a)?.name == "dns.quad9.net")
+        #expect(a[2] & 0x80 != 0)          // QR = resposta
+        #expect(a[3] & 0x0F == 0)          // rcode NOERROR
+
+        let aaaa = try #require(await r.handle(query: query("dns.quad9.net", qtype: 28), client: "test"))
+        #expect(ancount(aaaa) >= 1)
+    }
+
+    /// Només el host del DoH va pel camí de bootstrap.
+    @Test func onlyOwnEndpointIsSpecial() {
+        let doh = DoHClient(endpoints: [URL(string: "https://dns.quad9.net/dns-query")!])
+        #expect(doh.isOwnEndpoint("dns.quad9.net"))
+        #expect(doh.isOwnEndpoint("DNS.Quad9.NET"))
+        #expect(!doh.isOwnEndpoint("example.com"))
+        #expect(!doh.addresses(forHost: "dns.quad9.net").isEmpty)
+    }
+
+    @Test func addressResponseShape() {
+        let q = query("dns.quad9.net", qtype: 1)
+        let end = DNSWire.parseQuestion(q)!.endOffset
+        let resp = DNSWire.addressResponse(query: q, questionEnd: end,
+                                           ipv4: ["9.9.9.9"], ipv6: [])
+        #expect(ancount(resp) == 1)
+        // després de la pregunta: nom (punter), tipus A, classe IN, TTL, RDLENGTH
+        let rec = Array(resp[end..<end + 16])
+        #expect(rec[0] == 0xC0 && rec[1] == 0x0C)
+        #expect(rec[2] == 0x00 && rec[3] == 0x01)
+        #expect(rec[10] == 0x00 && rec[11] == 0x04)
+        #expect(Array(rec[12..<16]) == [9, 9, 9, 9])
+        // una adreça no vàlida no genera cap registre
+        let bad = DNSWire.addressResponse(query: q, questionEnd: end, ipv4: ["brossa"], ipv6: [])
+        #expect(ancount(bad) == 0)
     }
 }
 

@@ -32,6 +32,22 @@ sudo pfctl -s info | head -3
    `/usr/local/libexec/favaritx/favaritx-dnsd` (`plutil -p`). Aquest error també
    apareix de manera transitòria; reintentar-ho sol resoldre'l.
 
+### En instal·lar, el Mac es queda sense xarxa
+Dues causes conegudes, totes dues amb xarxa de seguretat:
+
+| Causa | Com es veu | Què fa el sistema sol |
+|---|---|---|
+| bucle del DoH (el proxy no sap resoldre el seu propi servidor) | el motor respon a `dig @127.0.0.1` però el sistema no resol res | `install.sh` desfà el DNS i atura el servei; el vigilant posa la reserva als 3 min |
+| mode estricte sense VPN | `killSwitch: true` i cap túnel | es desarma al minut d'arrencar o als 5 min |
+
+Emergència, en aquest ordre:
+
+```bash
+sudo /usr/local/libexec/favaritx/favaritx-dnsd --restore-dns   # DNS com estava
+sudo touch /usr/local/etc/favaritx/disable-killswitch          # desarma el mode estricte
+sudo pfctl -a com.favaritx/filter -F rules                     # treu les regles
+```
+
 ### No es resol cap nom
 1. `dig +short @127.0.0.1 example.com`: si respon, el proxy és viu.
 2. Si no respon, mira el log: pot ser que el port 53 estigui ocupat o que el

@@ -17,7 +17,8 @@ Sense token la resposta és `401`.
   "dohHost": "dns.quad9.net", "rules": 270400, "cacheEntries": 41,
   "counters": {"blocked": 312, "forwarded": 1180, "cached": 640, "errors": 0},
   "pfHooked": true, "dnsLocal": true, "pfRoot": true,
-  "killSwitch": false, "activeProfile": null, "blockedEndpoints": 0,
+  "killSwitch": false, "vpn": ["utun4"], "killSwitchAllow": [],
+  "activeProfile": null, "blockedEndpoints": 0,
   "interfaces": ["en0","en1"], "lastError": null,
   "lists": [{"name":"stevenblack","count":80618}], "version": "1.0" }
 ```
@@ -64,7 +65,7 @@ Sense token la resposta és `401`.
 
 | Ruta | Cos | Efecte |
 |---|---|---|
-| `POST /api/killswitch` | `{"value": true}` | activa el kill switch |
+| `POST /api/killswitch` | `{"value": true}` | activa el kill switch; respon `vpn` i `allow` (les excepcions actives) |
 | `GET /api/browsers` | – | DoH propi detectat; `note` explica si cal Accés Total al Disc |
 
 ## pf i configuració

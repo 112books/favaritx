@@ -67,10 +67,19 @@ struct MenuContent: View {
 
             Divider()
             Menu("Ajustos avançats") {
-                Toggle("Mode estricte (kill switch)", isOn: Binding(
-                    get: { model.killSwitch },
-                    set: { v in Task { await model.setKillSwitch(v) } }
-                ))
+                if model.killSwitch {
+                    Button("Desactiva el mode estricte") {
+                        Task { await model.setKillSwitch(false) }
+                    }
+                    Text("Mode estricte actiu · VPN: \(model.vpnLabel)")
+                } else {
+                    Button("Activa el mode estricte…") {
+                        Task { await model.requestKillSwitch(true) }
+                    }
+                    Text(model.vpn.isEmpty
+                         ? "Sense VPN: el mode estricte et talla la xarxa"
+                         : "VPN detectada: \(model.vpnLabel)")
+                }
                 if !model.profileNames.isEmpty {
                     Divider()
                     ForEach(model.profileNames, id: \.name) { p in

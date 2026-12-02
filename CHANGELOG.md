@@ -3,6 +3,53 @@
 Format basat en [Keep a Changelog](https://keepachangelog.com/ca/1.1.0/).
 Versionat semàntic.
 
+## [No publicat]
+
+### Corregit
+- **El bloqueig total en instal·lar no era el kill switch: era un bucle de DNS.**
+  Amb el resolutor del sistema apuntant només a `127.0.0.1`, el client DoH havia de
+  resoldre `dns.quad9.net`… preguntant-nos-ho a nosaltres mateixos, que per contestar
+  necessitava el DoH. Resultat: tota resolució acabava en SERVFAIL i el Mac quedava
+  sense xarxa. Ara el motor resol els hosts dels seus endpoints **abans** d'apuntar-hi
+  el sistema i els contesta ell mateix (taula d'adreces conegudes com a reserva), i
+  aquests noms no es reenvien mai més aigües amunt.
+- `install.sh` comprova el resolutor **del sistema** (no només el proxy) i, si no
+  resol, restaura els servidors originals i atura el servei en lloc de deixar-te
+  sense xarxa.
+- Supervisió del DoH: si falla tres comprovacions seguides i no hi ha reserva, els
+  servidors originals es posen de reserva automàticament (i es treuen quan torna).
+- `dnsFallback` passa a `true` per defecte: el proxy al davant, però amb els
+  originals darrere si el DoH no respon.
+- **Mode estricte (kill switch): ja no deixa el Mac sense xarxa.** Bloquejava
+  `{ en0 en1 … }` i prou, cosa que incloïa l'encapsulament de la pròpia VPN (que
+  surt per la interfície física): el túnel no es podia ni aixecar, i no hi havia
+  manera de recuperar la xarxa sense desinstal·lar. Ara la lògica és a l'inrevés,
+  `block drop out quick all` amb passades explícites per als túnels (`utun*`,
+  `ipsec*`, `ppp*`), DHCP, ND/RA d'IPv6, IPsec (ESP + IKE) i els servidors de VPN
+  declarats. També tapa les fuites per `bridge0`/`awdl0`, que abans no es tocaven.
+- **Xarxes de seguretat del mode estricte**: es desarma en arrencar si no hi ha cap
+  VPN, es desarma sol als 5 minuts sense túnel, i `disable-killswitch` a
+  `/usr/local/etc/favaritx/` el desarma al moment.
+- **Les regles de pf es validen amb `pfctl -n` abans d'aplicar-les**, sobre fitxers
+  temporals: un error de sintaxi ja no pot deixar l'anchor en marxa en un estat que
+  l'usuari no pot desfer.
+- `PF.run` descartava **tota** la sortida quan `pfctl` hi escrivia el seu avís de
+  sempre (`Use of -f option`), i s'empassava també els errors de debò. Ara només
+  treu l'avís.
+- La prova `dotBlockCoversIPv6` fallava des de feia temps: comprovava `" inet "` a
+  tot el ruleset, no només a les regles del 853.
+
+### Afegit
+- `killSwitchAllow` a `settings.json`: adreces (o CIDR, amb port opcional) del
+  servidor de la VPN que poden sortir per la interfície física, necessari per a
+  WireGuard/OpenVPN per UDP. Només s'edita com a root.
+- `/api/status` i `/api/killswitch` informen de les interfícies de túnel aixecades
+  (`vpn`) i de les excepcions actives (`allow`).
+- L'app demana confirmació abans d'activar el mode estricte, diu l'estat de la VPN i
+  recorda el fitxer d'emergència.
+- Proves noves: forma de les regles del mode estricte, ordre dels `pass`/`block`,
+  validació de les excepcions i validació real del ruleset generat amb `pfctl -n`.
+
 ## [0.2.0] — 2026-12-01
 
 ### Afegit

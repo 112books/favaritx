@@ -26,10 +26,20 @@ actuar-hi: **Talla** bloqueja aquella adreça a pf (taula favaritx_blocked) i
 > veure-ho i tallar-ho.
 
 ### Mode estricte (kill switch)
-Bloqueja tota la sortida per les interfícies físiques (en0, en1, ppp*).
-Pensat per quan fas servir una VPN: si el túnel cau, no s'escola res.
-**Avís:** si no tens cap VPN activa, això et deixa sense xarxa. Es desactiva
-igual, des del mateix menú (la connexió amb el motor és per loopback).
+Pensat per quan fas servir una VPN: si el túnel cau, no s'escola res. Bloqueja
+tota la sortida i obre només els túnels (`utun*`, `ipsec*`, `ppp*`), DHCP, IPv6,
+IPsec i les adreces del servidor de la VPN que hagis declarat a `killSwitchAllow`.
+Els túnels hi entren encara que s'aixequin després de carregar les regles.
+
+Tres xarxes de seguretat perquè no t'hi quedis tancat: en arrencar sense cap VPN
+es desarma, si passen 5 minuts sense VPN es desarma sol, i
+`sudo touch /usr/local/etc/favaritx/disable-killswitch` el desarma al moment.
+
+> La versió 0.2.0 bloquejava `{ en0 en1 }` i prou. Allò també bloquejava
+> l'encapsulament de la pròpia VPN (que surt per la interfície física), així que el
+> túnel no es podia ni aixecar: el kill switch es tancava la porta a si mateix i
+> deixava el Mac sense xarxa fins a desinstal·lar. Vegeu
+> [ANALISIS_BLOQUEIG_TOTAL.md](../ANALISIS_BLOQUEIG_TOTAL.md).
 
 ### Perfils per xarxa
 Perfils amb upstream, llistes i estrictesa propis, associats a un SSID. Amb
@@ -125,18 +135,23 @@ Si les poses al final del fitxer, `pfctl -n -f` falla amb *"Rules must be in ord
 | Sense internet | el dimoni no corre i el DNS apunta al proxy | `sudo launchctl kickstart -k system/com.favaritx.dnsd` |
 | `launchctl bootstrap`: *Input/output error* | `ProgramArguments` apunta a un camí inexistent | revisa el plist amb `plutil -p` |
 | `Rules must be in order` a `pfctl -n` | anchors al final de `pf.conf` | torna a executar `install.sh` |
+| Sense xarxa amb el mode estricte activat | no hi ha cap VPN aixecada | es desarma sol als 5 minuts; si no, `sudo touch /usr/local/etc/favaritx/disable-killswitch` |
 
 Emergència:
 
 ```bash
+sudo touch /usr/local/etc/favaritx/disable-killswitch   # desarma el mode estricte
 sudo /usr/local/libexec/favaritx/favaritx-dnsd --restore-dns
 sudo pfctl -a com.favaritx/rdr -F rules
 sudo pfctl -a com.favaritx/filter -F rules
 ```
 
+Les regles del mode estricte es reapliquen cada minut mentre és actiu: esborrar-les
+a mà no serveix de res, cal desarmar-lo (fitxer d'emergència, API o panell).
+
 ## Configuració
 
-`/usr/local/etc/favaritx/settings.json` (es crea el primer cop que canvies alguna cosa des de l'app). Per seguretat, l'API —que pot fer servir qualsevol usuari del grup `staff`— **no** pot canviar `customDoH`, `stealDNS` ni `redirectDNS`: s'editen com a root i es reinicia el servei (`sudo launchctl kickstart -k system/com.favaritx.dnsd`). Un `customDoH` ha de ser `https://`.
+`/usr/local/etc/favaritx/settings.json` (es crea el primer cop que canvies alguna cosa des de l'app). Per seguretat, l'API —que pot fer servir qualsevol usuari del grup `staff`— **no** pot canviar `customDoH`, `stealDNS`, `redirectDNS` ni `killSwitchAllow`: s'editen com a root i es reinicia el servei (`sudo launchctl kickstart -k system/com.favaritx.dnsd`). Un `customDoH` ha de ser `https://`.
 
 Registre: `/usr/local/etc/favaritx/favaritx.log`, rotat a `favaritx.log.1` quan passa de 5 MB. A `/var/log/com.favaritx.dnsd.log` només hi van les fallades.
 
@@ -146,7 +161,9 @@ Registre: `/usr/local/etc/favaritx/favaritx.log`, rotat a `favaritx.log.1` quan 
 - El servidor DoH veu quins dominis preguntes (no la resta del tràfic).
 - **Firefox i Chrome amb DoH propi activat se salten el filtre** (desactiva *secure DNS* al navegador).
 - No bloqueja per aplicació, ni connexions directes per IP.
-- Els servidors DNS originals queden de reserva darrere de `127.0.0.1`: si el proxy no respon, macOS els pot consultar en clar.
+- Amb el mode estricte actiu no hi ha LAN ni mDNS (AirDrop, impressores…), i el DNS
+  del proxy no pot arribar al seu servidor DoH fins que la VPN torni a aixecar-se.
+- Amb `dnsFallback: true` (per defecte) els servidors DNS originals queden de reserva darrere de `127.0.0.1`: si el proxy no respon, macOS els pot consultar en clar. Amb `false` el proxy és l'únic resolutor (més privat) i el sistema posa la reserva tot sol si el DoH falla tres minuts seguits.
 
 ## Desenvolupament
 

@@ -36,7 +36,14 @@ public struct Settings: Codable, Sendable {
     public var blockDoT: Bool
     public var redirectDNS: Bool
     public var stealDNS: Bool
+    /// Deixa els servidors originals darrere de 127.0.0.1. Amb false el proxy
+    /// és l'únic resolutor (més privat, i sense xarxa si el proxy cau).
+    public var dnsFallback: Bool
     public var killSwitch: Bool
+    /// Excepcions del mode estricte: adreces (o CIDR) del servidor de la VPN.
+    /// Només s'edita a settings.json (root): una excepció mal posada obre un
+    /// forat al kill switch.
+    public var killSwitchAllow: [String]
     public var blockedEndpoints: [String]
     public var profiles: [Profile]
     public var activeProfile: String?
@@ -52,7 +59,9 @@ public struct Settings: Codable, Sendable {
                 blockDoT: Bool = true,
                 redirectDNS: Bool = false,
                 stealDNS: Bool = true,
+                dnsFallback: Bool = true,
                 killSwitch: Bool = false,
+                killSwitchAllow: [String] = [],
                 blockedEndpoints: [String] = [],
                 profiles: [Profile] = [],
                 activeProfile: String? = nil,
@@ -67,7 +76,9 @@ public struct Settings: Codable, Sendable {
         self.blockDoT = blockDoT
         self.redirectDNS = redirectDNS
         self.stealDNS = stealDNS
+        self.dnsFallback = dnsFallback
         self.killSwitch = killSwitch
+        self.killSwitchAllow = killSwitchAllow
         self.blockedEndpoints = blockedEndpoints
         self.profiles = profiles
         self.activeProfile = activeProfile
@@ -89,7 +100,9 @@ public struct Settings: Codable, Sendable {
         blockDoT = try c.decodeIfPresent(Bool.self, forKey: .blockDoT) ?? d.blockDoT
         redirectDNS = try c.decodeIfPresent(Bool.self, forKey: .redirectDNS) ?? d.redirectDNS
         stealDNS = try c.decodeIfPresent(Bool.self, forKey: .stealDNS) ?? d.stealDNS
+        dnsFallback = try c.decodeIfPresent(Bool.self, forKey: .dnsFallback) ?? d.dnsFallback
         killSwitch = try c.decodeIfPresent(Bool.self, forKey: .killSwitch) ?? d.killSwitch
+        killSwitchAllow = try c.decodeIfPresent([String].self, forKey: .killSwitchAllow) ?? d.killSwitchAllow
         blockedEndpoints = try c.decodeIfPresent([String].self, forKey: .blockedEndpoints) ?? d.blockedEndpoints
         profiles = try c.decodeIfPresent([Profile].self, forKey: .profiles) ?? d.profiles
         activeProfile = try c.decodeIfPresent(String.self, forKey: .activeProfile)

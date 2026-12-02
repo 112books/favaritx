@@ -86,6 +86,50 @@ public enum DNSWire {
         return out
     }
 
+    /// Resposta amb adreces literals (bootstrap del nostre servidor DoH).
+    ///
+    /// El nom de la pregunta es referencia amb el punter 0xC00C, que sempre
+    /// apunta al offset 12 perquè la consulta porta exactament una pregunta.
+    public static func addressResponse(query: [UInt8], questionEnd: Int,
+                                       ipv4: [String], ipv6: [String]) -> [UInt8] {
+        var out = errorResponse(query: query, questionEnd: questionEnd, rcode: 0)
+        guard out.count >= 12 else { return out }
+        var records: [UInt8] = []
+        var ancount: UInt16 = 0
+
+        for ip in ipv4 {
+            guard let raw = packed(ip, AF_INET) else { continue }
+            records += [0xC0, 0x0C, 0x00, 0x01, 0x00, 0x01]     // nom, A, IN
+            records += [0x00, 0x00, 0x00, 0x3C]                 // TTL 60
+            records += [0x00, UInt8(raw.count)] + raw
+            ancount += 1
+        }
+        for ip in ipv6 {
+            guard let raw = packed(ip, AF_INET6) else { continue }
+            records += [0xC0, 0x0C, 0x00, 0x1C, 0x00, 0x01]     // nom, AAAA, IN
+            records += [0x00, 0x00, 0x00, 0x3C]
+            records += [0x00, UInt8(raw.count)] + raw
+            ancount += 1
+        }
+
+        out[6] = UInt8(ancount >> 8)
+        out[7] = UInt8(ancount & 0xFF)
+        out += records
+        return out
+    }
+
+    /// Adreça en bytes (4 o 16), validada amb inet_pton.
+    static func packed(_ ip: String, _ family: Int32) -> [UInt8]? {
+        if family == AF_INET {
+            var a = in_addr()
+            guard inet_pton(AF_INET, ip, &a) == 1 else { return nil }
+            return withUnsafeBytes(of: &a) { Array($0) }
+        }
+        var a = in6_addr()
+        guard inet_pton(AF_INET6, ip, &a) == 1 else { return nil }
+        return withUnsafeBytes(of: &a) { Array($0) }
+    }
+
     public static func servfail(query: [UInt8]) -> [UInt8] {
         let end = parseQuestion(query)?.endOffset ?? min(query.count, 12)
         return errorResponse(query: query, questionEnd: end, rcode: 2)

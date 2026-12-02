@@ -6,6 +6,11 @@ Versionat semàntic.
 ## [No publicat]
 
 ### Afegit
+- **`sudo ./install.sh --set clau=valor`** per canviar la configuració sense editar
+  JSON a mà (i sense els `heredoc` que el terminal trenca per la meitat). Valida el
+  valor, el desa i reinicia el servei, i et torna a ensenyar el DNS de cada servei.
+  Claus: `dnsFallback`, `blockDoT`, `killSwitch`, `enabled`, `stealDNS`, `redirectDNS`,
+  `upstream`, `customDoH` i `killSwitchAllow`.
 - **Llegenda dels tipus de registre.** Un botó _?_ al costat de l'activitat DNS
   explica què és cada tipus (`A`, `AAAA`, `HTTPS`, `SVCB`, `CAA`...) i per què
   importa, i cada fila del registre ho recorda en passar-hi el ratolí. Surt d'una

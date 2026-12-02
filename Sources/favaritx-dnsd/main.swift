@@ -9,6 +9,7 @@ var apiOverride: UInt16?
 var devMode = false
 var dumpRules = ""
 var restoreDNS = false
+var setArg: String?
 
 var it = CommandLine.arguments.dropFirst().makeIterator()
 while let a = it.next() {
@@ -20,6 +21,7 @@ while let a = it.next() {
     case "--dump-rules":  dumpRules = "filter"
     case "--dump-rdr":    dumpRules = "rdr"
     case "--restore-dns": restoreDNS = true
+    case "--set":         setArg = it.next()
     case "--help", "-h":
         print("""
         favaritx-dnsd — Favàritx, proxy DNS xifrat + filtres de privacitat per a macOS
@@ -29,6 +31,9 @@ while let a = it.next() {
           --api-port N    port de l'API local (per defecte 8471)
           --dev           mode desenvolupament: no toca pf, porta 5399 per defecte
           --restore-dns   torna els servidors DNS del sistema als originals i surt
+          --set CLAU=VALOR  desa una clau de settings.json i surt (root). Claus:
+                          dnsFallback, blockDoT, killSwitch, enabled, stealDNS,
+                          redirectDNS, upstream, customDoH, killSwitchAllow
         """)
         exit(0)
     default:
@@ -64,6 +69,62 @@ do {
 } catch {
     FileHandle.standardError.write(Data("no s'ha pogut crear \(paths.home.path): \(error)\n".utf8))
     exit(1)
+}
+
+// --set CLAU=VALOR: una clau de settings.json, per no haver d'editar JSON a mà.
+// Ho fem servir des d'install.sh, que després reinicia el servei.
+if let setArg {
+    var s = Settings.load(paths)
+    guard applySetting(setArg, to: &s) else {
+        FileHandle.standardError.write(Data("clau o valor invalid: \(setArg)\n".utf8))
+        exit(2)
+    }
+    do {
+        try s.save(paths)
+        print("desat: \(setArg)")
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("no s'ha pogut desar: \(error.localizedDescription)\n".utf8))
+        exit(1)
+    }
+}
+
+/// Aplica `clau=valor` sobre la configuració. Només les claus que tenen sentit
+/// des de la línia d'ordes, i validant el valor: el que escriu aquí acaba a pf i
+/// al DNS del sistema.
+func applySetting(_ arg: String, to s: inout Settings) -> Bool {
+    let parts = arg.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+    guard parts.count == 2 else { return false }
+    let key = String(parts[0])
+    let value = String(parts[1])
+    func flag() -> Bool? {
+        switch value.lowercased() {
+        case "true", "1", "si", "sí", "on": return true
+        case "false", "0", "no", "off": return false
+        default: return nil
+        }
+    }
+    switch key {
+    case "dnsFallback":    guard let v = flag() else { return false }; s.dnsFallback = v
+    case "blockDoT":       guard let v = flag() else { return false }; s.blockDoT = v
+    case "killSwitch":     guard let v = flag() else { return false }; s.killSwitch = v
+    case "enabled":        guard let v = flag() else { return false }; s.enabled = v
+    case "stealDNS":       guard let v = flag() else { return false }; s.stealDNS = v
+    case "redirectDNS":    guard let v = flag() else { return false }; s.redirectDNS = v
+    case "upstream":
+        guard value == "custom" || Settings.presets[value] != nil else { return false }
+        s.upstream = value
+    case "customDoH":
+        guard Settings.validDoH(value) != nil else { return false }
+        s.customDoH = value
+        s.upstream = "custom"
+    case "killSwitchAllow":
+        let list = value.isEmpty ? [] : value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard list.allSatisfy({ PF.parseAllowTarget($0) != nil }) else { return false }
+        s.killSwitchAllow = list
+    default: return false
+    }
+    return true
 }
 Log.shared.setFile(paths.log)
 

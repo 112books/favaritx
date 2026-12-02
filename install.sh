@@ -42,6 +42,33 @@ if [[ $EUID -ne 0 ]]; then
     echo "Cal root. Torna-ho a executar així:  sudo ./install.sh"
     exit 1
 fi
+
+# ./install.sh --set clau=valor ...  desa la configuració i reinicia el servei.
+# Existeix perquè editar settings.json a mà amb un heredoc acaba en desastre:
+# el terminal en trenca les línies i el JSON queda a mitges.
+if [[ "${1:-}" == "--set" ]]; then
+    shift
+    if [[ $# -eq 0 ]]; then
+        echo "Ús: sudo ./install.sh --set clau=valor [clau=valor...]"
+        echo "    Claus: dnsFallback blockDoT killSwitch enabled stealDNS redirectDNS"
+        echo "           upstream customDoH killSwitchAllow"
+        exit 2
+    fi
+    for kv in "$@"; do
+        "$PREFIX/favaritx-dnsd" --home "$CONF" --set "$kv" || {
+            echo "ERROR: no he pogut aplicar $kv"
+            exit 1
+        }
+    done
+    launchctl kickstart -k system/com.favaritx.dnsd 2>/dev/null || true
+    sleep 3
+    echo "==> Aplicat i servei reiniciat. DNS per servei:"
+    networksetup -listallnetworkservices 2>/dev/null | tail -n +2 | while IFS= read -r s; do
+        [[ -z "$s" ]] && continue
+        echo "    $s -> $(networksetup -getdnsservers "$s" 2>/dev/null | tr '\n' ' ')"
+    done
+    exit 0
+fi
 if [[ ! -d "dist/Favàritx.app" || ! -x "dist/favaritx-dnsd" ]]; then
     echo "Primer cal compilar:  ./build.sh"
     exit 1

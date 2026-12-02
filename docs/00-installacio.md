@@ -31,6 +31,9 @@ cd favaritx
 sudo ./install.sh
 ```
 
+Per canviar un paràmetre: `sudo ./install.sh --set dnsFallback=false` (valida el
+valor, el desa i reinicia el servei; vegeu [02-configuracio](02-configuracio.md)).
+
 Per actualitzar a la versió del repositori: `./reinstall.sh` (proves → compilació →
 instal·lació, amb una sola contrasenya). Per veure què hi ha instal·lat sense tocar
 res: `./install.sh --status`, que compara el commit instal·lat amb el del repositori

@@ -32,6 +32,18 @@ sudo pfctl -s info | head -3
    `/usr/local/libexec/favaritx/favaritx-dnsd` (`plutil -p`). Aquest error també
    apareix de manera transitòria; reintentar-ho sol resoldre'l.
 
+### Un tall de xarxa just després de reinstal·lar
+`reinstall.sh` i `install.sh` aturen el dimoni, restauren el DNS del sistema, el tornen a
+capturar i recarreguen pf. Són uns segons en què la resolució de noms no és fiable, i
+qualsevol cosa que depengui de la xarxa se'n ressent: una trucada, una reproducció per
+AirPlay, una transferència llarga. **No és cap fallada**: és el preu de canviar el
+resolutor del sistema. Si has de reinstal·lar, fes-ho quan no tinguis res en marxa.
+
+A part, el pas 4 pot dir `Bootstrap failed: 5: Input/output error` en el primer intent:
+launchd encara no ha acabat de deixar anar el servei anterior. L'instal·lador ho
+reintenta fins a tres cops i normalment entra al segon; si els tres fallen, sí que hi ha
+un problema (mira `ProgramArguments` amb `plutil -p`).
+
 ### En instal·lar, el Mac es queda sense xarxa
 Dues causes conegudes, totes dues amb xarxa de seguretat:
 

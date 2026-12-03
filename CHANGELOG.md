@@ -6,6 +6,13 @@ Versionat semàntic.
 ## [No publicat]
 
 ### Afegit
+- **`docs/07-funcions.md`: cada funció, amb criteri.** Setze fitxes (proxy DoH,
+  filtre, memòria cau, excepcions, DoT, rdr, reserva del DNS, mode estricte, tall
+  d'endpoints, tancar apps, perfils, auditoria de navegadors, activitat, API,
+  ordres d'instal·lació i proves) amb què fa, per a què serveix, quan usar-la i quan
+  no, i una taula d'avantatges i inconvenients. A més, una taula resum (clau, per
+  defecte, qui la pot canviar, cost), receptes per combinació, l'ordre de risc "què
+  et pot deixar sense xarxa i com sortir-ne", i què **no** fa el projecte.
 - **`sudo ./install.sh --set clau=valor`** per canviar la configuració sense editar
   JSON a mà (i sense els `heredoc` que el terminal trenca per la meitat). Valida el
   valor, el desa i reinicia el servei, i et torna a ensenyar el DNS de cada servei.

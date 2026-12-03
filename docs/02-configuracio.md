@@ -13,6 +13,10 @@ Tot viu a `/usr/local/etc/favaritx/`:
 | `api-token` | token de l'API (0640 root:staff) |
 | `favaritx.log` | registre (rotació als 5 MB) |
 
+> Per saber **quan** val la pena cada clau, amb els seus avantatges i
+> inconvenients, vegeu [07-funcions.md](07-funcions.md). Aquí només hi ha què fa
+> cadascuna.
+
 ## Canviar paràmetres sense editar JSON
 
 Editar `settings.json` a mà és fàcil de fer malbé: un `heredoc` engantxat al

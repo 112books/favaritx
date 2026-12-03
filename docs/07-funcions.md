@@ -458,6 +458,76 @@ fred amb el DNS ja apuntant a `127.0.0.1`. Això es prova a mà (vegeu
 
 ---
 
+## 17. Mode monitor (observar sense bloquejar)
+
+**Claus:** `mode` (`enforcing` | `monitor`).
+
+**Què fa.** Amb `monitor`, el motor fa tota la feina igual —mira les llistes, decideix—
+però en lloc de respondre NXDOMAIN apunta la consulta com a `would_block` i la deixa
+passar. El comptador surt a `/api/status` (`counters.would_block`) i les files surten
+taronges al panell.
+
+**Per a què serveix.** Provar una llista nova, canviar d'upstream o afegir dominis a la
+llista blanc, sense el risc de trencar-te la feina. És el que fa LuLu amb el seu mode
+passiu i és, probablement, la manera més barata de tenir confiança en un filtre.
+
+**Quan usar-la.** Els primers dies d'una llista nova, o quan sospites que un blocatge
+trenca alguna app.
+
+**Quan no.** Com a estat permanent: si no bloqueja, no protegeix. La protecció
+desactivada (`enabled: false`) tampoc bloqueja, però ni tan sols apunta res; `monitor`
+és per aprendre, no per viure-hi.
+
+**Com es toca.** `sudo ./install.sh --set mode=monitor`, o la casella _Només observar_
+del panell.
+
+**Cost.** Unes quantes consultes més al registre i la sensació enganyosa de protecció.
+
+---
+
+## 18. Regles amb procedència (permetre i blocar a mà)
+
+**Claus:** `rules` (llista de `{domain, action, at, note}`). `allowlist` es manté per
+compatibilitat i es deriva de les regles.
+
+**Què fa.** Cada decisió teva sobre un domini queda escrita amb la data i el motiu, i
+`action: block` funciona encara que el domini no sigui a cap llista. El panell ho
+ensenya a cada fila del registre: **Permetre** o **Bloquejar** amb un clic.
+
+**Per a què serveix.** Que d'aquí a tres mesos sàpigues per què `doubleclick.net` és a
+la llista blanca. Un `[String]` pelat no ho diu, i en un projecte que es menja dominis
+a milers això és deute garantit.
+
+**Quan usar-la.** Sempre; és el mecanisme normal d'excepció i de bloqueig manual.
+
+**Quan no.** Per fer llistes senceres: per això hi ha `lists/*.txt`.
+
+**Com es toca.** `POST /api/rules` `{domain, action, note}`, `POST /api/rules/remove`, o
+els botons del panell. Les regles antigues d'un `settings.json` vell s'importen amb data
+desconeguda.
+
+**Cost.** Més coses a `settings.json` (petit) i una mica més de codi a la interficie.
+
+---
+
+## 19. Marca de domini nou i icones de les apps
+
+**Què fa.** El registre marca amb una etiqueta **nou** el primer cop que es veu un
+domini des que el motor va arrencar, i la pestanya de Connexions ensenya la icona real
+de l'executable.
+
+**Per a què serveix.** El valor d'un tallafoc no és bloquejar, és que et facis preguntes:
+un domini que no havies vist mai i que apareix sol val una mirada. La icona fa la llista
+de connexions llegible d'un cop d'ull, que és el que permet detectar l'app que no hi ha
+de ser.
+
+**Quan no.** El "nou" és per arrencada: si reinicies el motor sovint, tot tornarà a ser
+nou. No ho fem persistent a posta, per no haver d'escriure al disc a cada consulta.
+
+**Cost.** Res: són dades que ja teníem.
+
+---
+
 ## Taula resum
 
 | # | Funció | Clau | Per defecte | Qui ho pot canviar | Cost / inconvenient principal |
@@ -478,6 +548,9 @@ fred amb el DNS ja apuntant a `127.0.0.1`. Això es prova a mà (vegeu
 | 14 | API local | `apiPort` | 8471 | root (JSON) | Token a l'abast de `staff` |
 | 15 | Ordres d'instal·lació | — | — | root | Necessiten contrasenya |
 | 16 | Proves | — | — | — | No cobreixen VPN ni arrencada en fred |
+| 17 | Mode monitor | `mode` | `enforcing` | API/panell | No bloqueja: només aprèn |
+| 18 | Regles amb procedència | `rules` | `[]` | API/panell | Cal netejar-les |
+| 19 | Domini nou i icones | — | — | — | El "nou" és per arrencada |
 
 ## Receptes
 

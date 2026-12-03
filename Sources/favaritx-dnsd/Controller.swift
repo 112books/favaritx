@@ -32,7 +32,7 @@ final class Controller: @unchecked Sendable {
         self.settings = s
         let doh = DoHClient(endpoints: s.dohEndpoints)
         self.resolver = Resolver(blocklist: blocklist, cache: cache, doh: doh,
-                                 log: queries, enabled: s.enabled)
+                                 log: queries, enabled: s.enabled, mode: s.mode)
     }
 
     func start() throws {   // throws reserved for future bootstrap failures
@@ -273,8 +273,33 @@ final class Controller: @unchecked Sendable {
         resolver.doh.setEndpoints(s.dohEndpoints)
         resolver.doh.bootstrap()
         resolver.enabled = s.enabled
+        resolver.mode = s.mode
+        blocklist.setUserBlocks(s.blockRules.map { $0.domain })
         reloadLists()
         applyPF()
+    }
+
+    /// Aplica les regles d'usuari en calent, sense rellegir les llistes del disc.
+    private func applyRules(_ s: Settings) {
+        blocklist.setAllowlist(s.allowlist)
+        blocklist.setUserBlocks(s.blockRules.map { $0.domain })
+        cache.flush()
+    }
+
+    /// Afegeix una regla (permetre o blocar) i la deixa aplicada.
+    private func addRule(domain raw: String, action: Rule.Action, note: String?) -> (Int, Any) {
+        guard let d = Blocklist.normalize(raw) else {
+            return (400, ["error": "domini invalid: \(raw)"])
+        }
+        var s = snapshot()
+        let changed = s.addRule(Rule(domain: d, action: action, at: Date(), note: note))
+        lock.lock(); settings = s; lock.unlock()
+        try? s.save(paths)
+        applyRules(s)
+        Log.shared.info("regla \(action.rawValue): \(d)")
+        return (200, ["ok": true, "changed": changed, "rules": s.rules.count,
+                      "allowlist": s.allowlist,
+                      "blocked": s.blockRules.map { $0.domain }])
     }
 
     // MARK: lists
@@ -395,6 +420,8 @@ final class Controller: @unchecked Sendable {
                 "interfaces": PF.activeInterfaces(),
                 "lastError": lastError as Any? ?? NSNull(),
                 "killSwitch": s.killSwitch,
+                "mode": s.mode.rawValue,
+                "userRules": s.rules.count,
                 "vpn": PF.vpnInterfaces(),
                 "vpnServices": PF.connectedVPNServices() ?? [],
                 "killSwitchAllow": s.killSwitchAllow,
@@ -552,18 +579,58 @@ final class Controller: @unchecked Sendable {
 
         case ("POST", "/api/allow"):
             let obj = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
-            guard let raw = obj?["domain"] as? String, let d = Blocklist.normalize(raw) else {
+            guard let raw = obj?["domain"] as? String else { return (400, ["error": "falta domain"]) }
+            return addRule(domain: raw, action: .allow, note: nil)
+
+        case ("POST", "/api/rules"):
+            let o = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
+            guard let raw = o?["domain"] as? String else { return (400, ["error": "falta domain"]) }
+            let name = (o?["action"] as? String) ?? "allow"
+            guard let action = Rule.Action(rawValue: name) else {
+                return (400, ["error": "action ha de ser allow o block"])
+            }
+            return addRule(domain: raw, action: action, note: o?["note"] as? String)
+
+        case ("GET", "/api/rules"):
+            let s = snapshot()
+            let list: [[String: Any]] = s.rules.map { r in
+                ["domain": r.domain,
+                 "action": r.action.rawValue,
+                 "at": r.at.map { Int($0.timeIntervalSince1970) } ?? NSNull(),
+                 "note": r.note as Any? ?? NSNull()]
+            }
+            return (200, ["rules": list, "allowlist": s.allowlist,
+                          "blocked": s.blockRules.map { $0.domain }])
+
+        case ("POST", "/api/rules/remove"):
+            let o = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
+            guard let raw = o?["domain"] as? String, let d = Blocklist.normalize(raw) else {
                 return (400, ["error": "domini invalid"])
             }
-            lock.lock()
-            if !settings.allowlist.contains(d) { settings.allowlist.append(d) }
-            let s = settings
-            lock.unlock()
+            let name = (o?["action"] as? String) ?? "allow"
+            guard let action = Rule.Action(rawValue: name) else {
+                return (400, ["error": "action ha de ser allow o block"])
+            }
+            var s = snapshot()
+            let removed = s.removeRule(domain: d, action: action)
+            lock.lock(); settings = s; lock.unlock()
             try? s.save(paths)
-            blocklist.setAllowlist(s.allowlist)
-            cache.flush()
-            Log.shared.info("excepció afegida: \(d)")
-            return (200, ["ok": true, "allowlist": s.allowlist])
+            applyRules(s)
+            return (200, ["ok": true, "removed": removed, "rules": s.rules.count])
+
+        case ("POST", "/api/mode"):
+            let o = (try? JSONSerialization.jsonObject(with: req.body)) as? [String: Any]
+            let name = (o?["mode"] as? String) ?? (snapshot().mode == .monitor ? "enforcing" : "monitor")
+            guard let m = DNSMode(rawValue: name) else {
+                return (400, ["error": "mode ha de ser enforcing o monitor"])
+            }
+            var s = snapshot()
+            s.mode = m
+            lock.lock(); settings = s; lock.unlock()
+            try? s.save(paths)
+            resolver.mode = m
+            Log.shared.info("mode \(m.rawValue)")
+            return (200, ["mode": m.rawValue])
 
         case ("GET", "/api/allow"):
             lock.lock(); let a = settings.allowlist; lock.unlock()

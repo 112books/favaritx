@@ -32,8 +32,8 @@ while let a = it.next() {
           --dev           mode desenvolupament: no toca pf, porta 5399 per defecte
           --restore-dns   torna els servidors DNS del sistema als originals i surt
           --set CLAU=VALOR  desa una clau de settings.json i surt (root). Claus:
-                          dnsFallback, blockDoT, killSwitch, enabled, stealDNS,
-                          redirectDNS, upstream, customDoH, killSwitchAllow
+                          dnsFallback, blockDoT, killSwitch, enabled, mode,
+                          stealDNS, redirectDNS, upstream, customDoH, killSwitchAllow
         """)
         exit(0)
     default:
@@ -109,6 +109,9 @@ func applySetting(_ arg: String, to s: inout Settings) -> Bool {
     case "blockDoT":       guard let v = flag() else { return false }; s.blockDoT = v
     case "killSwitch":     guard let v = flag() else { return false }; s.killSwitch = v
     case "enabled":        guard let v = flag() else { return false }; s.enabled = v
+    case "mode":
+        guard let m = DNSMode(rawValue: value) else { return false }
+        s.mode = m
     case "stealDNS":       guard let v = flag() else { return false }; s.stealDNS = v
     case "redirectDNS":    guard let v = flag() else { return false }; s.redirectDNS = v
     case "upstream":

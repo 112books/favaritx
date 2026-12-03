@@ -12,14 +12,22 @@ public final class Resolver: @unchecked Sendable {
 
     private let lock = NSLock()
     private var _enabled: Bool
+    private var _mode: DNSMode
 
     public init(blocklist: Blocklist, cache: DNSCache, doh: DoHClient,
-                log: QueryLog, enabled: Bool) {
+                log: QueryLog, enabled: Bool, mode: DNSMode = .enforcing) {
         self.blocklist = blocklist
         self.cache = cache
         self.doh = doh
         self.log = log
         self._enabled = enabled
+        self._mode = mode
+    }
+
+    /// Enforcing bloqueja; monitor només ho apunta.
+    public var mode: DNSMode {
+        get { lock.lock(); defer { lock.unlock() }; return _mode }
+        set { lock.lock(); _mode = newValue; lock.unlock() }
     }
 
     public var enabled: Bool {
@@ -60,20 +68,16 @@ public final class Resolver: @unchecked Sendable {
             }
         }
 
-        if !enabled {
-            do {
-                let resp = try await doh.query(query)
-                log.add(domain: q.name, qtype: q.qtype, outcome: "forwarded", client: client)
-                return resp
-            } catch {
-                log.add(domain: q.name, qtype: q.qtype, outcome: "error", client: client)
-                return DNSWire.servfail(query: query)
-            }
-        }
-
-        if blocklist.isBlocked(q.name) {
+        let blocked = blocklist.isBlocked(q.name)
+        switch BlockDecision.decide(enabled: enabled, mode: mode, blocked: blocked) {
+        case .block:
             log.add(domain: q.name, qtype: q.qtype, outcome: "blocked", client: client)
             return DNSWire.errorResponse(query: query, questionEnd: q.endOffset, rcode: 3)
+        case .observe:
+            // mode monitor: ho apuntem i el deixem passar com si res
+            log.add(domain: q.name, qtype: q.qtype, outcome: "would_block", client: client)
+        case .forward:
+            break
         }
 
         let key = DNSCache.key(q)

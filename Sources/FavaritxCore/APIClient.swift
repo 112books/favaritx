@@ -26,7 +26,9 @@ public final class APIClient: @unchecked Sendable {
         public var lists: [(name: String, count: Int)] = []
         public var pfHooked = false
         public var killSwitch = false
+        public var mode = "enforcing"
         public var vpn: [String] = []
+        public var vpnServices: [String] = []
         public var activeProfile: String?
         public var lastError: String?
         public var reachable = false
@@ -44,7 +46,9 @@ public final class APIClient: @unchecked Sendable {
         s.counters = (obj["counters"] as? [String: Int]) ?? [:]
         s.pfHooked = obj["pfHooked"] as? Bool ?? false
         s.killSwitch = obj["killSwitch"] as? Bool ?? false
+        s.mode = obj["mode"] as? String ?? "enforcing"
         s.vpn = (obj["vpn"] as? [String]) ?? []
+        s.vpnServices = (obj["vpnServices"] as? [String]) ?? []
         s.activeProfile = obj["activeProfile"] as? String
         s.lastError = obj["lastError"] as? String
         if let lists = obj["lists"] as? [[String: Any]] {
@@ -63,6 +67,8 @@ public final class APIClient: @unchecked Sendable {
         public let qtype: String
         public let outcome: String
         public let client: String
+        /// Primera vegada que es veu aquest domini des de l'arrencada.
+        public let isNew: Bool
     }
 
     public func recentQueries(limit: Int = 150, outcome: String? = nil) async -> [Entry] {
@@ -75,7 +81,8 @@ public final class APIClient: @unchecked Sendable {
             return Entry(id: seq, at: Date(timeIntervalSince1970: TimeInterval(ts)),
                          domain: dom, qtype: d["qtype"] as? String ?? "?",
                          outcome: d["outcome"] as? String ?? "?",
-                         client: d["client"] as? String ?? "")
+                         client: d["client"] as? String ?? "",
+                         isNew: d["new"] as? Bool ?? false)
         }
     }
 
@@ -99,6 +106,24 @@ public final class APIClient: @unchecked Sendable {
         (await post("/api/allow", ["domain": domain])) != nil
     }
 
+    /// Regla amb procedencia: permetre o blocar un domini.
+    @discardableResult
+    public func rule(domain: String, action: String, note: String? = nil) async -> Bool {
+        var body: [String: Any] = ["domain": domain, "action": action]
+        if let note { body["note"] = note }
+        return (await post("/api/rules", body)) != nil
+    }
+
+    @discardableResult
+    public func removeRule(domain: String, action: String) async -> Bool {
+        (await post("/api/rules/remove", ["domain": domain, "action": action])) != nil
+    }
+
+    @discardableResult
+    public func setMode(_ mode: String) async -> Bool {
+        (await post("/api/mode", ["mode": mode])) != nil
+    }
+
     @discardableResult
     public func flushCache() async -> Bool {
         (await post("/api/cache/flush", [:])) != nil
@@ -113,6 +138,8 @@ public final class APIClient: @unchecked Sendable {
         public let app: String
         public let remote: String
         public let port: Int
+        /// Camí de l'executable, per treure'n la icona a la interficie.
+        public let path: String
     }
 
     public struct BrowserStatus: Identifiable, Sendable {
@@ -134,7 +161,8 @@ public final class APIClient: @unchecked Sendable {
             let port = d["port"] as? Int ?? 0
             return Conn(id: "\(pid)|\(remote)|\(port)", pid: pid, process: proc,
                         app: d["app"] as? String ?? proc,
-                        remote: remote, port: port)
+                        remote: remote, port: port,
+                        path: d["path"] as? String ?? "")
         }
     }
 

@@ -62,6 +62,16 @@ struct ConnectionsPane: View {
         }
     }
 
+    /// Icona real de l'executable. NSWorkspace la treu del camí, sense permisos
+    /// especials, i fa que la llista es llegeixi d'un cop d'ull.
+    @ViewBuilder private func appIcon(_ path: String) -> some View {
+        if path.isEmpty {
+            Image(systemName: "app.fill").font(.caption2).foregroundStyle(.tertiary)
+        } else {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable()
+        }
+    }
+
     private var searchBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -86,7 +96,8 @@ struct ConnectionsPane: View {
         Table(filtered, selection: $ui.selection) {
             TableColumn("Aplicacio") { c in
                 HStack(spacing: 6) {
-                    Image(systemName: "app.fill").font(.caption2).foregroundStyle(.tertiary)
+                    appIcon(c.path)
+                        .frame(width: 16, height: 16)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(c.app).font(.callout)
                         if c.process != c.app {

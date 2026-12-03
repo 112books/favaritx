@@ -139,6 +139,12 @@ struct Dashboard: View {
                     set: { v in model.filterBlockedOnly = v; Task { await model.refresh() } }
                 ))
                 .toggleStyle(.checkbox)
+                Toggle("Només observar", isOn: Binding(
+                    get: { model.mode == "monitor" },
+                    set: { v in Task { await model.setMode(v ? "monitor" : "enforcing") } }
+                ))
+                .toggleStyle(.checkbox)
+                .help("No bloqueja res: apunta què hauria bloquejat, per ajustar les llistes sense trencar res")
                 Button {
                     model.showLegend = true
                 } label: { Image(systemName: "questionmark.circle") }
@@ -167,9 +173,18 @@ struct Dashboard: View {
                     HStack(spacing: 10) {
                         Circle()
                             .fill(e.outcome == "blocked" ? Color.red :
+                                  e.outcome == "would_block" ? Color.orange :
                                   e.outcome == "cached" ? Color.secondary : Color.blue)
                             .frame(width: 7, height: 7)
                         Text(e.domain).font(.system(.callout, design: .monospaced))
+                        if e.isNew {
+                            Text("nou")
+                                .font(.system(size: 9, weight: .medium))
+                                .padding(.horizontal, 4).padding(.vertical, 1)
+                                .background(Color.accentColor.opacity(0.15))
+                                .clipShape(Capsule())
+                                .help("Primera vegada que es veu aquest domini des que el motor va arrencar")
+                        }
                         Text(e.qtype).font(.caption2).foregroundStyle(.secondary)
                             .help(qtypeHelp(e.qtype))
                             .frame(width: 44, alignment: .leading)
@@ -177,6 +192,10 @@ struct Dashboard: View {
                         Text(e.at, style: .time).font(.caption).foregroundStyle(.secondary)
                         if e.outcome == "blocked" {
                             Button("Permetre") { Task { await model.allow(e.domain) } }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
+                        } else {
+                            Button("Bloquejar") { Task { await model.block(e.domain) } }
                                 .buttonStyle(.borderless)
                                 .font(.caption)
                         }

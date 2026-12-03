@@ -31,9 +31,17 @@ Sense token la resposta és `401`.
 | Ruta | Cos | Efecte |
 |---|---|---|
 | `POST /api/enabled` | `{"value": true}` | activa o pausa el filtre |
-| `POST /api/allow` | `{"domain": "x.com"}` | excepció permanent |
+| `POST /api/mode` | `{"mode": "monitor"}` | `enforcing` (bloqueja) o `monitor` (només apunta) |
+| `POST /api/rules` | `{"domain": "x.com", "action": "block", "note": "…"}` | regla amb data i motiu |
+| `GET /api/rules` | – | regles, `allowlist` i dominis bloquejats a mà |
+| `POST /api/rules/remove` | `{"domain": "x.com", "action": "allow"}` | treu una regla |
+| `POST /api/allow` | `{"domain": "x.com"}` | drecera de `action: allow` |
 | `GET /api/allow` | – | llista d'excepcions |
 | `POST /api/cache/flush` | – | buida la memòria cau |
+
+Els resultats del registre (`GET /api/log`) porten `outcome`, que pot ser `blocked`,
+`would_block` (mode monitor), `forwarded`, `cached` o `error`, i `new: true` el primer
+cop que es veu aquell domini des de l'arrencada del motor.
 
 ## Llistes
 

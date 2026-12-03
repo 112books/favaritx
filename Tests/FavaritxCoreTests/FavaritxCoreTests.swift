@@ -452,3 +452,102 @@ import Testing
         }
     }
 }
+
+@Suite struct MonitorAndRulesTests {
+    /// Enforcing bloqueja; monitor només ho apunta. Amb la protecció parada, res.
+    @Test func blockDecision() {
+        #expect(BlockDecision.decide(enabled: true, mode: .enforcing, blocked: true) == .block)
+        #expect(BlockDecision.decide(enabled: true, mode: .monitor, blocked: true) == .observe)
+        #expect(BlockDecision.decide(enabled: true, mode: .enforcing, blocked: false) == .forward)
+        #expect(BlockDecision.decide(enabled: true, mode: .monitor, blocked: false) == .forward)
+        #expect(BlockDecision.decide(enabled: false, mode: .enforcing, blocked: true) == .forward)
+        #expect(BlockDecision.decide(enabled: false, mode: .monitor, blocked: true) == .forward)
+    }
+
+    @Test func settingsDecodeMode() throws {
+        let on = try JSONDecoder().decode(Settings.self, from: Data(#"{"mode":"monitor"}"#.utf8))
+        #expect(on.mode == .monitor)
+        // un valor desconegut no ha de fer perdre la configuració
+        let bad = try JSONDecoder().decode(Settings.self, from: Data(#"{"mode":"observant"}"#.utf8))
+        #expect(bad.mode == .enforcing)
+    }
+
+    /// Un settings.json vell només té `allowlist`: s'ha de convertir en regles
+    /// amb data desconeguda, no perdre's.
+    @Test func legacyAllowlistBecomesRules() throws {
+        let json = #"{"allowlist":["example.com","ads.example.org"]}"#
+        let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+        #expect(s.rules.count == 2)
+        #expect(s.allowRules.map(\.domain).sorted() == ["ads.example.org", "example.com"])
+        #expect(s.rules.allSatisfy { $0.at == nil })
+    }
+
+    /// El que es desa s'ha de poder tornar a llegir: si no, una regla es perd
+    /// en el primer reinici del motor.
+    @Test func settingsRoundTripKeepsRulesAndMode() throws {
+        var s = Settings()
+        s.mode = .monitor
+        _ = s.addRule(Rule(domain: "example.com", action: .allow,
+                           at: Date(timeIntervalSince1970: 1_000), note: "prova"))
+        _ = s.addRule(Rule(domain: "spy.net", action: .block))
+
+        let data = try JSONEncoder().encode(s)
+        let back = try JSONDecoder().decode(Settings.self, from: data)
+        #expect(back.mode == .monitor)
+        #expect(back.rules.count == 2)
+        #expect(back.rules.first { $0.domain == "example.com" }?.note == "prova")
+        #expect(back.blockRules.map(\.domain) == ["spy.net"])
+        #expect(back.allowlist.contains("example.com"))
+    }
+
+    @Test func addingRulesKeepsThemUnique() {
+        var s = Settings()
+        let first = s.addRule(Rule(domain: "example.com", action: .allow))
+        let again = s.addRule(Rule(domain: "example.com", action: .allow))
+        let block = s.addRule(Rule(domain: "tracker.net", action: .block))
+        #expect(first)
+        #expect(!again)
+        #expect(block)
+        #expect(s.allowlist == ["example.com"])
+        #expect(s.blockRules.map(\.domain) == ["tracker.net"])
+
+        let removed = s.removeRule(domain: "tracker.net", action: .block)
+        let removedAgain = s.removeRule(domain: "tracker.net", action: .block)
+        #expect(removed)
+        #expect(!removedAgain)
+        #expect(s.blockRules.isEmpty)
+        #expect(s.rules.count == 1)
+    }
+
+    /// Les regles `block` de l'usuari també han de caure pels subdominis, i la
+    /// llista blanca ha de manar per sobre.
+    @Test func userBlocksMatchSubdomains() {
+        let bl = Blocklist()
+        bl.setUserBlocks(["tracker.net"])
+        #expect(bl.isBlocked("tracker.net"))
+        #expect(bl.isBlocked("ads.tracker.net"))
+        #expect(!bl.isBlocked("notracker.net"))
+
+        bl.setAllowlist(["ads.tracker.net"])
+        #expect(!bl.isBlocked("ads.tracker.net"))
+        #expect(bl.isBlocked("altre.tracker.net"))
+    }
+
+    @Test func logMarksNewDomainsAndCountsWouldBlock() {
+        let log = QueryLog(capacity: 10)
+        log.add(domain: "a.com", qtype: 1, outcome: "forwarded", client: "t")
+        log.add(domain: "a.com", qtype: 28, outcome: "cached", client: "t")
+        log.add(domain: "b.com", qtype: 1, outcome: "would_block", client: "t")
+
+        let e = log.recent(limit: 10)
+        #expect(e.count == 3)
+        #expect(e[0].domain == "b.com")      // el més recent primer
+        #expect(e[0].isNew)
+        #expect(e[1].domain == "a.com")
+        #expect(!e[1].isNew)
+        #expect(e[2].isNew)
+        #expect(log.counters()["would_block"] == 1)
+        #expect(log.counters()["blocked"] == 0)
+        #expect(e[0].json["new"] as? Bool == true)
+    }
+}

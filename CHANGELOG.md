@@ -6,6 +6,18 @@ Versionat semàntic.
 ## [No publicat]
 
 ### Afegit
+- **Mode monitor (`mode`)**: `enforcing` bloqueja com sempre; `monitor` ho apunta tot
+  com a `would_block` i deixa passar. És la manera de provar una llista o un canvi
+  d'upstream sense trencar-se la feina (el mode passiu de LuLu, aplicat al DNS).
+  Casella _Només observar_ al panell i `--set mode=monitor`.
+- **Regles amb procedència (`rules`)**: cada decisió sobre un domini queda escrita amb
+  data i motiu, i `action: block` bloqueja encara que el domini no sigui a cap llista.
+  `/api/rules`, `/api/rules/remove` i els botons **Permetre** / **Bloquejar** a cada
+  fila del registre. Els `allowlist` vells s'importen com a regles amb data
+  desconeguda.
+- **Domini nou**: el registre marca amb una etiqueta la primera vegada que veu un
+  domini des que el motor va arrencar.
+- **Icones de les apps** a la pestanya de Connexions, en lloc d'un quadre genèric.
 - **`docs/07-funcions.md`: cada funció, amb criteri.** Setze fitxes (proxy DoH,
   filtre, memòria cau, excepcions, DoT, rdr, reserva del DNS, mode estricte, tall
   d'endpoints, tancar apps, perfils, auditoria de navegadors, activitat, API,

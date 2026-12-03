@@ -30,6 +30,8 @@ final class Model: ObservableObject {
     /// Llegenda dels tipus de registre oberta.
     @Published var showLegend = false
     @Published var lastAction: String?
+    /// enforcing | monitor
+    @Published var mode = "enforcing"
     @Published var blockedIPs: Set<String> = []
     private var tick = 0
 
@@ -74,6 +76,7 @@ final class Model: ObservableObject {
             lists = s.lists
             pfHooked = s.pfHooked
             killSwitch = s.killSwitch
+            mode = s.mode
             vpn = s.vpn
             lastError = s.lastError
         } else {
@@ -114,6 +117,20 @@ final class Model: ObservableObject {
     func allow(_ domain: String) async {
         _ = await client?.allow(domain)
         await refresh()
+    }
+
+    /// Bloqueja un domini des del registre, amb regla propia i el seu motiu.
+    func block(_ domain: String) async {
+        let ok = await client?.rule(domain: domain, action: "block", note: "bloquejat des del panell") ?? false
+        lastAction = ok ? "Bloquejat \(domain)" : "No s'ha pogut blocar \(domain)"
+        await refresh()
+    }
+
+    func setMode(_ value: String) async {
+        busy = true
+        _ = await client?.setMode(value)
+        await refresh()
+        busy = false
     }
 
     func loadBrowsers() async {

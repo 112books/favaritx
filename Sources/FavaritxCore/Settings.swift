@@ -44,7 +44,13 @@ public struct Settings: Codable, Sendable {
     public var enabled: Bool
     public var upstream: String
     public var customDoH: String?
+    /// Llista blanca en brut. Es manté per compatibilitat: qui mana és `rules`,
+    /// que a més guarda data i motiu.
     public var allowlist: [String]
+    /// Regles de l'usuari amb procedència (permetre o blocar un domini).
+    public var rules: [Rule]
+    /// Bloquejar de veritat o només observar.
+    public var mode: DNSMode
     public var enabledLists: [String]
     public var port: UInt16
     public var apiPort: UInt16
@@ -83,11 +89,18 @@ public struct Settings: Codable, Sendable {
                 profiles: [Profile] = [],
                 activeProfile: String? = nil,
                 autoProfiles: Bool = false,
-                profileBase: ProfileBase? = nil) {
+                profileBase: ProfileBase? = nil,
+                rules: [Rule] = [],
+                mode: DNSMode = .enforcing) {
         self.enabled = enabled
         self.upstream = upstream
         self.customDoH = customDoH
         self.allowlist = allowlist
+        // si algú construeix Settings(allowlist:) les regles han de quadrar
+        self.rules = rules.isEmpty && !allowlist.isEmpty
+            ? allowlist.map { Rule(domain: $0, action: .allow, at: nil, note: "importada") }
+            : rules
+        self.mode = mode
         self.enabledLists = enabledLists
         self.port = port
         self.apiPort = apiPort
@@ -113,6 +126,13 @@ public struct Settings: Codable, Sendable {
         upstream = try c.decodeIfPresent(String.self, forKey: .upstream) ?? d.upstream
         customDoH = try c.decodeIfPresent(String.self, forKey: .customDoH)
         allowlist = try c.decodeIfPresent([String].self, forKey: .allowlist) ?? d.allowlist
+        let decoded = try c.decodeIfPresent([Rule].self, forKey: .rules) ?? []
+        // un settings.json vell només té `allowlist`: el convertim en regles
+        // amb data desconeguda, perquè la interficie pugui dir d'on surten
+        rules = decoded.isEmpty && !allowlist.isEmpty
+            ? allowlist.map { Rule(domain: $0, action: .allow, at: nil, note: "importada") }
+            : decoded
+        mode = (try c.decodeIfPresent(String.self, forKey: .mode)).flatMap(DNSMode.init(rawValue:)) ?? d.mode
         enabledLists = try c.decodeIfPresent([String].self, forKey: .enabledLists) ?? d.enabledLists
         port = try c.decodeIfPresent(UInt16.self, forKey: .port) ?? d.port
         apiPort = try c.decodeIfPresent(UInt16.self, forKey: .apiPort) ?? d.apiPort
@@ -169,6 +189,44 @@ public struct Settings: Codable, Sendable {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(self).write(to: paths.settings, options: .atomic)
+    }
+}
+
+// MARK: - regles
+
+extension Settings {
+    public var allowRules: [Rule] { rules.filter { $0.action == .allow } }
+    public var blockRules: [Rule] { rules.filter { $0.action == .block } }
+
+    /// Afegeix o reemplaça una regla del mateix domini i acció. Retorna cert si
+    /// ha canviat alguna cosa.
+    @discardableResult
+    public mutating func addRule(_ rule: Rule) -> Bool {
+        if let i = rules.firstIndex(where: { $0.domain == rule.domain && $0.action == rule.action }) {
+            guard rules[i].note != rule.note else { return false }
+            rules[i] = rule
+        } else {
+            rules.append(rule)
+        }
+        syncAllowlist()
+        return true
+    }
+
+    @discardableResult
+    public mutating func removeRule(domain: String, action: Rule.Action) -> Bool {
+        let before = rules.count
+        rules.removeAll { $0.domain == domain && $0.action == action }
+        guard rules.count != before else { return false }
+        syncAllowlist()
+        return true
+    }
+
+    /// La llista blanca en brut es deriva de les regles, però també admet
+    /// entrades afegides per l'API vella (/api/allow): les unim sense duplicats.
+    mutating func syncAllowlist() {
+        var set = Set(rules.filter { $0.action == .allow }.map(\.domain))
+        for d in allowlist where !set.contains(d) { set.insert(d) }
+        allowlist = set.sorted()
     }
 }
 

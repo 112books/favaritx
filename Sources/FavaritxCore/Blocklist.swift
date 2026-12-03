@@ -5,6 +5,8 @@ public final class Blocklist: @unchecked Sendable {
     private let lock = NSLock()
     private var blocked: Set<String> = []
     private var allowed: Set<String> = []
+    /// Dominis bloquejats per l'usuari des del panell (regles `block`).
+    private var userBlocked: Set<String> = []
     private var loadedAt: Date = .distantPast
     private var sourceCounts: [String: Int] = [:]
 
@@ -38,10 +40,12 @@ public final class Blocklist: @unchecked Sendable {
         }
 
         let allow = Set(settings.allowlist.compactMap { Blocklist.normalize($0) })
+        let userBlocks = Set(settings.blockRules.compactMap { Blocklist.normalize($0.domain) })
 
         lock.lock()
         blocked = acc
         allowed = allow
+        userBlocked = userBlocks
         sourceCounts = counts
         loadedAt = Date()
         lock.unlock()
@@ -52,12 +56,20 @@ public final class Blocklist: @unchecked Sendable {
         lock.lock(); allowed = a; lock.unlock()
     }
 
+    /// Dominis que l'usuari ha bloquejat a mà, sense haver de recarregar les
+    /// llistes senceres.
+    public func setUserBlocks(_ domains: [String]) {
+        let b = Set(domains.compactMap { Blocklist.normalize($0) })
+        lock.lock(); userBlocked = b; lock.unlock()
+    }
+
     /// true when `domain` (or any parent suffix) is on the blocklist and not allowlisted.
     public func isBlocked(_ domain: String) -> Bool {
         let d = domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         guard !d.isEmpty else { return false }
         lock.lock(); defer { lock.unlock() }
         if suffixMatch(d, in: allowed) { return false }
+        if suffixMatch(d, in: userBlocked) { return true }
         return suffixMatch(d, in: blocked)
     }
 

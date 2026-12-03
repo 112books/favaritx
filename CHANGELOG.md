@@ -49,6 +49,16 @@ Versionat semàntic.
   fitxer que llegeix `pfctl`.
 
 ### Corregit
+- **`--set` ensenyava una foto del DNS que encara no era certa.** Després de
+  reiniciar el servei esperava un `sleep 3` fix, però el dimoni triga uns 5 s a
+  repuntar cada servei (arrenca, restaura la reserva i torna a 127.0.0.1): la wifi
+  sortia amb el DNS vell (`8.8.8.8`) i semblava que no hagués funcionat. Ara
+  espera que `/api/status` confirmi `dnsLocal: true`, amb 15 s de marge i mirant
+  el port de `apiPort`.
+- **La llista de claus de `--set` no esmentava `mode`.** El dimoni ja el validava
+  i el codi el desava, però l'ajuda de `install.sh` no el llistava. Ara hi és, i el
+  `settings.json` d'exemple i la taula de claus de `docs/02-configuracio.md` també
+  porten `mode` i `rules`.
 - **iCloud Private Relay comptava com a VPN.** El mode estricte deduïa que hi havia
   VPN de si hi havia algun túnel aixecat amb adreça global, i Private Relay crea un
   `utun` de debò: amb Private Relay actiu el kill switch no es desarmava mai sol i el

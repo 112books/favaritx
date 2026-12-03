@@ -50,8 +50,8 @@ if [[ "${1:-}" == "--set" ]]; then
     shift
     if [[ $# -eq 0 ]]; then
         echo "Ús: sudo ./install.sh --set clau=valor [clau=valor...]"
-        echo "    Claus: dnsFallback blockDoT killSwitch enabled stealDNS redirectDNS"
-        echo "           upstream customDoH killSwitchAllow"
+        echo "    Claus: dnsFallback blockDoT killSwitch enabled mode stealDNS"
+        echo "           redirectDNS upstream customDoH killSwitchAllow"
         exit 2
     fi
     for kv in "$@"; do
@@ -60,8 +60,36 @@ if [[ "${1:-}" == "--set" ]]; then
             exit 1
         }
     done
+    OLD_PID=$(launchctl print system/com.favaritx.dnsd 2>/dev/null \
+        | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\).*/\1/p' | head -1)
     launchctl kickstart -k system/com.favaritx.dnsd 2>/dev/null || true
-    sleep 3
+    # El dimoni no repunta el DNS a l'instant: arrenca, restaura la reserva i
+    # despres apunta cada servei a 127.0.0.1 (uns 5 s). Amb un `sleep` fix la
+    # foto sortia abans d'hora i es veia el DNS vell (la wifi a 8.8.8.8), com si
+    # no hagues funcionat. Esperem dues coses: que el proces sigui de debò el nou
+    # (si el vell encara respon, la seva foto val tant com res) i que
+    # /api/status confirmi que el DNS local ja respon. Amb marge: 10 s esperant el
+    # proces nou i 15 s esperant el DNS; si no arriba, imprimim el que hi hagi.
+    for _ in $(seq 1 20); do
+        [[ -z "$OLD_PID" ]] && break
+        NEW_PID=$(launchctl print system/com.favaritx.dnsd 2>/dev/null \
+            | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\).*/\1/p' | head -1)
+        [[ -n "$NEW_PID" && "$NEW_PID" != "$OLD_PID" ]] && break
+        sleep 0.5
+    done
+    API_PORT=$(sed -n 's/.*"apiPort"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' \
+        "$CONF/settings.json" 2>/dev/null | head -1)
+    API_PORT=${API_PORT:-8471}
+    TOKEN=$(cat "$CONF/api-token" 2>/dev/null || true)
+    for _ in $(seq 1 30); do
+        # Capturem la resposta en una variable en lloc de fer `curl | grep -q`:
+        # amb `pipefail`, si grep tanca la canonada abans d'hora curl queda amb
+        # senyal i la condicio es fa falsa tot i que el DNS ja hi era.
+        STATUS=$(/usr/bin/curl -s -m 2 -H "Authorization: Bearer $TOKEN" \
+            "http://127.0.0.1:${API_PORT}/api/status" 2>/dev/null || true)
+        [[ "$STATUS" == *'"dnsLocal":true'* ]] && break
+        sleep 0.5
+    done
     echo "==> Aplicat i servei reiniciat. DNS per servei:"
     networksetup -listallnetworkservices 2>/dev/null | tail -n +2 | while IFS= read -r s; do
         [[ -z "$s" ]] && continue

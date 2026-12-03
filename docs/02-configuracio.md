@@ -40,8 +40,10 @@ valida, respon amb un codi de sortida 2 i no desa res.
 ```json
 {
   "enabled": true,
+  "mode": "enforcing",
   "upstream": "quad9",
   "customDoH": null,
+  "rules": [],
   "allowlist": ["example.com"],
   "enabledLists": ["1hosts-lite", "stevenblack"],
   "port": 53,
@@ -61,6 +63,8 @@ valida, respon amb un codi de sortida 2 i no desa res.
 | Clau | Per a què |
 |---|---|
 | `enabled` | interruptor general. **En pausa no es bloqueja res**, però el DNS segueix passant pel proxy |
+| `mode` | `enforcing` bloqueja; `monitor` ho apunta com a `would_block` i deixa passar |
+| `rules` | decisions per domini amb data i motiu (`allow`/`block`); `allowlist` vell s'importa aquí |
 | `upstream` | `quad9`, `cloudflare`, `mullvad`, `adguard` o `custom` |
 | `customDoH` | URL DoH pròpia (només https) quan `upstream` és `custom` |
 | `allowlist` | dominis que mai no es bloquegen (guanyen a la llista negra) |

@@ -174,12 +174,21 @@ chown root:wheel "$LA"; chmod 644 "$LA"
 xattr -c "$LA" 2>/dev/null || true
 xattr -c "$PREFIX/favaritx-dnsd" 2>/dev/null || true
 launchctl bootout system/com.favaritx.dnsd 2>/dev/null || true
-sleep 1
+# launchd triga a deixar anar el servei. Si el tornem a carregar massa aviat,
+# respon "Bootstrap failed: 5: Input/output error" i l'usuari s'emporta un
+# ensurt que no vol dir res. Esperem que desaparegui de debò.
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    launchctl print system/com.favaritx.dnsd >/dev/null 2>&1 || break
+    sleep 0.5
+done
 BOOTED=1
 for i in 1 2 3; do
     if launchctl bootstrap system "$LA" 2>"$TMPD/boot.err"; then BOOTED=0; break; fi
-    echo "    intent $i de càrrega ha fallat: $(cat "$TMPD/boot.err")"
-    sleep 2
+    # només ho diem si encara queden intents: si al final entra, no cal espantar
+    if [[ $i -lt 3 ]]; then
+        echo "    l'intent $i no ha entrat ($(cat "$TMPD/boot.err")); reintento"
+        sleep 2
+    fi
 done
 if [[ $BOOTED -ne 0 ]]; then
     echo "    ERROR: launchd no ha pogut carregar el servei."

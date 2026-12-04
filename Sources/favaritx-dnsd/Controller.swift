@@ -38,6 +38,13 @@ final class Controller: @unchecked Sendable {
     func start() throws {   // throws reserved for future bootstrap failures
         blocklist.load(paths: paths, settings: settings)
         Log.shared.info("llistes carregades: \(blocklist.rulesCount) dominis (\(blocklist.stats))")
+        // El mode només sortia al registre quan canviava per l'API: si el
+        // dimoni arrencava amb `monitor` desat, al fitxer no n'hi havia ni rastre
+        // i calia preguntar-ho a /api/status per saber què estava fent de debò.
+        let modeInfo = settings.mode == .monitor
+            ? "mode monitor: ho apunta com a would_block i deixa passar"
+            : "mode enforcing: bloqueja"
+        Log.shared.info("\(modeInfo)\(settings.enabled ? "" : " (protecció en pausa)")")
 
         if blocklist.rulesCount == 0 {
             Task { await self.downloadLists() }

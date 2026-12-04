@@ -28,8 +28,8 @@ Versionat semàntic.
 - **`sudo ./install.sh --set clau=valor`** per canviar la configuració sense editar
   JSON a mà (i sense els `heredoc` que el terminal trenca per la meitat). Valida el
   valor, el desa i reinicia el servei, i et torna a ensenyar el DNS de cada servei.
-  Claus: `dnsFallback`, `blockDoT`, `killSwitch`, `enabled`, `stealDNS`, `redirectDNS`,
-  `upstream`, `customDoH` i `killSwitchAllow`.
+  Claus: `dnsFallback`, `blockDoT`, `killSwitch`, `enabled`, `mode`, `stealDNS`,
+  `redirectDNS`, `upstream`, `customDoH` i `killSwitchAllow`.
 - **Llegenda dels tipus de registre.** Un botó _?_ al costat de l'activitat DNS
   explica què és cada tipus (`A`, `AAAA`, `HTTPS`, `SVCB`, `CAA`...) i per què
   importa, i cada fila del registre ho recorda en passar-hi el ratolí. Surt d'una
@@ -37,6 +37,11 @@ Versionat semàntic.
   per escriure el nom del tipus, així que no poden divergir. També és a
   `docs/06-glossari.md`, amb el raonament de per què es bloqueja per nom i no per
   tipus.
+- **El mode actiu queda al registre a cada arrencada.** Abans només s'hi escrivia
+  quan canviava per l'API o per `--set`: si el dimoni arrencava amb `monitor`
+  desat, al `favaritx.log` no n'hi havia ni rastre i calia preguntar-ho a
+  `/api/status` per saber què estava fent. Ara surt una línia darrere de les
+  llistes, i diu també si la protecció està en pausa.
 
 ### Seguretat
 - `POST /api/kill` només pot matar processos de l'usuari de la sessió gràfica.
